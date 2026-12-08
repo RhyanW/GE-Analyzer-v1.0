@@ -27,6 +27,13 @@ interface SortCriterion {
 }
 
 /**
+ * Default alert target: 2% beyond the current price in the alert's direction,
+ * so a new alert waits for a real move instead of firing on the next check.
+ */
+const defaultAlertTarget = (currentPrice: number, condition: 'above' | 'below') =>
+  condition === 'above' ? Math.ceil(currentPrice * 1.02) : Math.floor(currentPrice * 0.98);
+
+/**
  * Helper component to display OSRS Item Icons from the Wiki
  */
 /**
@@ -796,7 +803,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                         onClick={(e) => {
                           e.stopPropagation();
                           setAlertingItem(item);
-                          setTargetAlertPrice(item.marketHigh);
+                          setTargetAlertPrice(defaultAlertTarget(item.marketHigh, 'above'));
                           setAlertCondition('above');
                           setAlertPriceType('sell');
                           setAlertType(AlertType.PRICE);
@@ -1577,7 +1584,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                   <button
                     onClick={() => {
                       setAlertPriceType('buy');
-                      setTargetAlertPrice(alertingItem.marketLow);
+                      setTargetAlertPrice(defaultAlertTarget(alertingItem.marketLow, alertCondition));
                     }}
                     className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertPriceType === 'buy' ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
                   >
@@ -1586,7 +1593,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                   <button
                     onClick={() => {
                       setAlertPriceType('sell');
-                      setTargetAlertPrice(alertingItem.marketHigh);
+                      setTargetAlertPrice(defaultAlertTarget(alertingItem.marketHigh, alertCondition));
                     }}
                     className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertPriceType === 'sell' ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
                   >

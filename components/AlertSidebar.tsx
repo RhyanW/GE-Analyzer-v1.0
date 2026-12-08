@@ -193,8 +193,6 @@ const AlertSidebar: React.FC = () => {
 
             {/* Sidebar Content */}
             <div className={`w-[320px] bg-osrs-bg border-l-2 border-osrs-gold flex flex-col shadow-2xl relative overflow-hidden`}>
-                {/* Parchment Overlay Pattern */}
-                <div className="absolute inset-0 opacity-[0.03] pointer-events-none bg-[url('https://www.transparenttextures.com/patterns/parchment.png')]" />
 
                 {/* Header */}
                 <div className="p-4 bg-osrs-panel border-b-2 border-osrs-gold flex items-center justify-between relative z-10">
