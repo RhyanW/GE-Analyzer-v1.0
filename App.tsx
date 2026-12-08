@@ -13,6 +13,15 @@ const HighAlchemyPage = lazy(() => import('./pages/HighAlchemyPage'));
 const SkillAnalyzerPage = lazy(() => import('./pages/SkillAnalyzerPage'));
 const BestInSlotPage = lazy(() => import('./pages/BestInSlotPage'));
 const AchievementDiariesPage = lazy(() => import('./pages/AchievementDiariesPage'));
+const InvestmentPage = lazy(() => import('./pages/InvestmentPage'));
+const MarketMoversPage = lazy(() => import('./pages/MarketMoversPage'));
+const ProfitLossPage = lazy(() => import('./pages/ProfitLossPage'));
+const XpTrackerPage = lazy(() => import('./pages/XpTrackerPage'));
+const BossTrackerPage = lazy(() => import('./pages/BossTrackerPage'));
+const QuestHelperPage = lazy(() => import('./pages/QuestHelperPage'));
+const GoalPlannerPage = lazy(() => import('./pages/GoalPlannerPage'));
+const DpsCalculatorPage = lazy(() => import('./pages/DpsCalculatorPage'));
+const BossLootPage = lazy(() => import('./pages/BossLootPage'));
 
 const PageLoader = () => (
   <div className="flex justify-center py-20">
@@ -39,6 +48,15 @@ const App: React.FC = () => {
             <Route path="/skills" element={<SkillAnalyzerPage />} />
             <Route path="/bis" element={<BestInSlotPage />} />
             <Route path="/diaries" element={<AchievementDiariesPage />} />
+            <Route path="/investments" element={<InvestmentPage />} />
+            <Route path="/movers" element={<MarketMoversPage />} />
+            <Route path="/ledger" element={<ProfitLossPage />} />
+            <Route path="/xp" element={<XpTrackerPage />} />
+            <Route path="/bosses" element={<BossTrackerPage />} />
+            <Route path="/quests" element={<QuestHelperPage />} />
+            <Route path="/goals" element={<GoalPlannerPage />} />
+            <Route path="/dps" element={<DpsCalculatorPage />} />
+            <Route path="/loot" element={<BossLootPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

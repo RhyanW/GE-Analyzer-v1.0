@@ -51,3 +51,46 @@ export const EmptyState: React.FC<{ icon: LucideIcon; title: string; children?: 
         {children && <div className="mt-2 max-w-md text-sm text-gray-500">{children}</div>}
     </div>
 );
+
+const TILE_TONES = {
+    neutral: 'text-osrs-text', gold: 'text-osrs-gold', good: 'text-osrs-green', bad: 'text-osrs-red', blue: 'text-osrs-blue', magic: 'text-osrs-magic',
+} as const;
+
+/** A labelled headline number. */
+export const StatTile: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: keyof typeof TILE_TONES; className?: string }> = ({
+    label, value, hint, tone = 'neutral', className = '',
+}) => (
+    <div className={`card p-4 ${className}`}>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{label}</p>
+        <p className={`mt-1 font-mono text-2xl font-semibold leading-tight ${TILE_TONES[tone]}`}>{value}</p>
+        {hint && <p className="mt-1 text-xs text-gray-500">{hint}</p>}
+    </div>
+);
+
+/** In-game item artwork from the RuneLite cache, hidden if missing. */
+export const ItemImg: React.FC<{ id: number | null | undefined; size?: number; className?: string }> = ({ id, size = 28, className = '' }) =>
+    id ? (
+        <img
+            src={`https://static.runelite.net/cache/item/icon/${id}.png`}
+            alt=""
+            width={size}
+            height={size}
+            loading="lazy"
+            className={`shrink-0 object-contain [image-rendering:pixelated] ${className}`}
+            style={{ width: size, height: size }}
+            onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }}
+        />
+    ) : <span className={`inline-block shrink-0 ${className}`} style={{ width: size, height: size }} />;
+
+/** Pill toggle between a few options. */
+export const Segmented = <T extends string>({ options, value, onChange, className = '' }: {
+    options: Array<{ value: NoInfer<T>; label: React.ReactNode }>; value: T; onChange: (v: NoInfer<T>) => void; className?: string;
+}) => (
+    <div className={`segmented ${className}`} role="tablist">
+        {options.map(o => (
+            <button key={o.value} type="button" role="tab" aria-selected={value === o.value} className={value === o.value ? 'is-active' : ''} onClick={() => onChange(o.value)}>
+                {o.label}
+            </button>
+        ))}
+    </div>
+);

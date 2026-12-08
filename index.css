@@ -137,7 +137,7 @@
     @apply flex gap-1 rounded-lg border border-osrs-border bg-osrs-bg/70 p-1;
   }
   .segmented > button {
-    @apply flex-1 rounded-md px-3 py-1.5 text-sm font-semibold text-gray-500 transition-colors hover:text-gray-200;
+    @apply flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-semibold text-gray-500 transition-colors hover:text-gray-200;
   }
   .segmented > button.is-active {
     @apply bg-osrs-raised text-osrs-gold shadow-[inset_0_0_0_1px_rgb(var(--c-gold)/0.35)];

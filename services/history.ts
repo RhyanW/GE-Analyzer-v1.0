@@ -61,6 +61,9 @@ export const summarizeHistory = (
         monthSums[m].n++;
     }
 
+    const recent = days.filter(d => d.t >= nowSec - 90 * DAY).map(d => d.price);
+    const avg90d = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : prices.reduce((a, b) => a + b, 0) / prices.length;
+
     const weekly: number[] = [];
     for (let i = 0; i < days.length; i += 7) {
         const chunk = prices.slice(i, i + 7);
@@ -72,12 +75,16 @@ export const summarizeHistory = (
         low12m: Math.min(...prices),
         high12m: Math.max(...prices),
         avg12m: prices.reduce((a, b) => a + b, 0) / prices.length,
+        avg90d,
         position: below / prices.length,
         change30d: change(priceNear(days, nowSec - 30 * DAY), current),
         change90d: change(priceNear(days, nowSec - 90 * DAY), current),
         seasonalNext30d,
         monthly: monthSums.map(m => (m.n ? m.sum / m.n : null)),
         weekly,
+        yearTrend: weekly.length >= 8
+            ? weekly.slice(-4).reduce((a, b) => a + b, 0) / weekly.slice(0, 4).reduce((a, b) => a + b, 0) - 1
+            : null,
         days: days.length,
     };
 };
@@ -115,8 +122,9 @@ export const describeHistory = (h: PriceHistorySummary) => {
  * Items whose history can't be loaded get `history: null`.
  */
 export const loadHistories = async (
-    items: ParsedItem[],
-    concurrency = 6
+    items: Array<Pick<ParsedItem, 'id' | 'marketLow' | 'marketHigh'>>,
+    concurrency = 6,
+    onProgress?: (done: number, total: number) => void
 ): Promise<Map<number, PriceHistorySummary | null>> => {
     const out = new Map<number, PriceHistorySummary | null>();
     const queue = [...items];
@@ -128,6 +136,7 @@ export const loadHistories = async (
             } catch {
                 out.set(item.id, null);
             }
+            onProgress?.(out.size, items.length);
         }
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));

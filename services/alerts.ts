@@ -84,7 +84,11 @@ export const saveFlipHistory = (history: CompletedFlip[]) => {
 export const addCompletedFlip = (flip: Omit<CompletedFlip, 'timestamp'>) => {
     const history = getFlipHistory();
     const newFlip: CompletedFlip = { ...flip, timestamp: Date.now() };
-    saveFlipHistory([newFlip, ...history].slice(0, 100)); // Keep last 100 flips
+    saveFlipHistory([newFlip, ...history].slice(0, 2000)); // Keep the last 2,000 flips
+};
+
+export const removeFlip = (timestamp: number) => {
+    saveFlipHistory(getFlipHistory().filter(f => f.timestamp !== timestamp));
 };
 
 export const clearFlipHistory = () => {

@@ -71,6 +71,10 @@ export interface PriceHistorySummary {
   low12m: number;
   high12m: number;
   avg12m: number;
+  /** Average over the last 90 days */
+  avg90d: number;
+  /** Last 4 weeks' average versus the first 4 weeks of the year, as a fraction */
+  yearTrend: number | null;
   /** Share of the last 12 months' days that traded below today's price (0 = yearly low, 1 = yearly high) */
   position: number;
   /** Price change over the last 30 / 90 days, as a fraction */

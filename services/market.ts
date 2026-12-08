@@ -51,6 +51,11 @@ const fetchAverages = async (url: string): Promise<any> => {
   }
 };
 
+/** Wiki average prices and volumes per item id, over the last hour or 24 hours. */
+export interface AveragePrice { avgHighPrice: number | null; highPriceVolume: number; avgLowPrice: number | null; lowPriceVolume: number }
+export const fetchAveragePrices = async (window: '1h' | '24h'): Promise<Record<number, AveragePrice>> =>
+  (await fetchAverages(window === '1h' ? AVERAGE_1H_URL : VOLUME_24H_URL)).data ?? {};
+
 type AverageSides = { low: number; high: number };
 
 /** An average from fewer trades than this is treated as a one-off */

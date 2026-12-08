@@ -1,20 +1,20 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, ArrowRight, ShieldCheck, Zap } from 'lucide-react';
-import { TOOLS, ToolDefinition, itemIconUrl } from '../config/tools';
+import { SECTIONS, ToolDefinition, itemIconUrl, toolsInSection } from '../config/tools';
 
-const ToolCard: React.FC<{ tool: ToolDefinition; featured?: boolean }> = ({ tool, featured }) => (
+const ToolCard: React.FC<{ tool: ToolDefinition }> = ({ tool }) => (
     <Link
         to={tool.path}
-        className={`group panel relative overflow-hidden p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-osrs-border-strong ${featured ? 'md:col-span-3' : 'md:col-span-2'}`}
+        className="group panel relative overflow-hidden p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-osrs-border-strong"
         style={{ ['--accent' as string]: tool.accentRgb }}
     >
         {/* Accent glow in the corner, brighter on hover */}
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full opacity-40 blur-3xl transition-opacity duration-300 group-hover:opacity-80 bg-[rgb(var(--accent)/0.35)]" />
 
         <div className="relative flex h-full flex-col">
-            <div className="mb-5 flex items-center justify-between">
-                <div className="grid h-14 w-14 place-items-center rounded-xl border border-osrs-border bg-osrs-bg/60 shadow-[inset_0_0_20px_-6px_rgb(var(--accent)/0.6)]">
+            <div className="mb-4 flex items-center justify-between">
+                <div className="grid h-12 w-12 place-items-center rounded-xl border border-osrs-border bg-osrs-bg/60 shadow-[inset_0_0_20px_-6px_rgb(var(--accent)/0.6)]">
                     <img
                         src={itemIconUrl(tool.itemId!)}
                         alt=""
@@ -24,10 +24,10 @@ const ToolCard: React.FC<{ tool: ToolDefinition; featured?: boolean }> = ({ tool
                 <tool.icon className={`h-5 w-5 ${tool.accent} opacity-60`} />
             </div>
 
-            <h2 className="font-fantasy text-xl font-semibold tracking-wide text-osrs-text">{tool.title}</h2>
+            <h3 className="font-fantasy text-lg font-semibold tracking-wide text-osrs-text">{tool.title}</h3>
             <p className="mt-2 flex-1 text-sm leading-relaxed text-gray-400">{tool.description}</p>
 
-            <span className={`mt-5 inline-flex items-center gap-1.5 text-sm font-semibold ${tool.accent}`}>
+            <span className={`mt-4 inline-flex items-center gap-1.5 text-sm font-semibold ${tool.accent}`}>
                 Open tool
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
             </span>
@@ -51,7 +51,7 @@ const HomePage: React.FC = () => {
                     Make every <span className="bg-gradient-to-b from-osrs-gold-light to-osrs-orange bg-clip-text text-transparent">gold piece</span> count
                 </h1>
                 <p className="mx-auto mt-5 max-w-xl text-base text-gray-400 md:text-lg text-balance">
-                    Flipping, alching, gear and progress tools for Old School RuneScape, powered by real-time Wiki prices.
+                    Flipping, investing, progress tracking and combat tools for Old School RuneScape, powered by live Wiki prices and Wise Old Man.
                 </p>
                 <div className="mt-8 flex flex-wrap justify-center gap-3">
                     <Link to="/flipper" className="btn-primary px-6 py-3 text-base">
@@ -63,12 +63,22 @@ const HomePage: React.FC = () => {
                 </div>
             </section>
 
-            {/* Tools */}
-            <section className="grid grid-cols-1 gap-4 md:grid-cols-6 md:gap-5">
-                {TOOLS.map((tool, i) => (
-                    <ToolCard key={tool.path} tool={tool} featured={i < 2} />
+            {/* Tools, by section */}
+            <div className="space-y-10">
+                {SECTIONS.map(section => (
+                    <section key={section.id} aria-labelledby={`section-${section.id}`}>
+                        <div className="mb-4 flex items-baseline justify-between gap-4 border-b border-osrs-border pb-2">
+                            <h2 id={`section-${section.id}`} className="section-title flex items-center gap-2 !text-xl">
+                                <section.icon className="h-5 w-5" /> {section.label}
+                            </h2>
+                            <p className="hidden text-sm text-gray-500 sm:block">{section.description}</p>
+                        </div>
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                            {toolsInSection(section.id).map(tool => <ToolCard key={tool.path} tool={tool} />)}
+                        </div>
+                    </section>
                 ))}
-            </section>
+            </div>
 
             {/* Facts */}
             <section className="mt-12 grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">

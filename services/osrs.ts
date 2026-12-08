@@ -1,5 +1,6 @@
 import { PlayerStats, PriceHistoryPoint } from '../types';
 import { fetchJson, fetchTextViaProxy } from './http';
+import { fetchWomPlayer, PLAYER_NOT_FOUND } from './wom';
 
 /**
  * Service to interact with OSRS HiScores and calculate XP.
@@ -104,27 +105,13 @@ export const parseWiseOldMan = (json: any): PlayerStats => {
   return withCombat(stats);
 };
 
-const USER_NOT_FOUND = "Player not found on the OSRS hiscores.";
-const WOM_BASE = 'https://api.wiseoldman.net/v2/players/';
+const USER_NOT_FOUND = PLAYER_NOT_FOUND;
 
 /**
  * Wise Old Man supports CORS, so it is tried first. POST asks it to refresh from the
  * hiscores; if that is refused (e.g. updated in the last minute), GET returns the latest snapshot.
  */
-const fetchFromWiseOldMan = async (username: string): Promise<PlayerStats> => {
-  const url = WOM_BASE + encodeURIComponent(username);
-  const update = await fetch(url, { method: 'POST' });
-  if (update.ok) return parseWiseOldMan(await update.json());
-
-  const body = await update.json().catch(() => ({}));
-  if (body?.code === 'HISCORES_USERNAME_NOT_FOUND' || body?.code === 'INVALID_USERNAME') {
-    throw new Error(USER_NOT_FOUND);
-  }
-
-  const latest = await fetch(url);
-  if (latest.ok) return parseWiseOldMan(await latest.json());
-  throw new Error(`Wise Old Man returned ${latest.status}`);
-};
+const fetchFromWiseOldMan = async (username: string): Promise<PlayerStats> => parseWiseOldMan(await fetchWomPlayer(username));
 
 const fetchFromJagex = async (username: string): Promise<PlayerStats> => {
   const url = `https://secure.runescape.com/m=hiscore_oldschool/index_lite.json?player=${encodeURIComponent(username)}`;
