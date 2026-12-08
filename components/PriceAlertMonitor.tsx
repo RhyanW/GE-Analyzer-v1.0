@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getAlerts, getAlertLivePrice, markAsNotified, sendNotification, updateAlertSparklines } from '../services/alerts';
 import { fetchLatestPrices } from '../services/market';
-import { Bell } from 'lucide-react';
 import { AlertType } from '../types';
 
 const CHECK_INTERVAL_MS = 60000;
@@ -10,7 +9,6 @@ const ALERTS_STORAGE_KEY = 'osrs_price_alerts';
 const PriceAlertMonitor: React.FC = () => {
     const [activeCount, setActiveCount] = useState(0);
     const [lastCheck, setLastCheck] = useState<Date | null>(null);
-    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const checkInFlight = useRef(false);
     const knownActiveCount = useRef(0);
 
@@ -96,40 +94,20 @@ const PriceAlertMonitor: React.FC = () => {
             if (e.key === ALERTS_STORAGE_KEY) handleAlertsUpdated();
         };
 
-        const handleSidebarState = (e: Event) => setIsSidebarOpen((e as CustomEvent).detail.isOpen);
-
         checkPrices();
         const interval = setInterval(checkPrices, CHECK_INTERVAL_MS);
         window.addEventListener('priceAlertsUpdated', handleAlertsUpdated);
         window.addEventListener('storage', handleStorage);
-        window.addEventListener('sidebarState', handleSidebarState);
 
         return () => {
             clearInterval(interval);
             window.removeEventListener('priceAlertsUpdated', handleAlertsUpdated);
             window.removeEventListener('storage', handleStorage);
-            window.removeEventListener('sidebarState', handleSidebarState);
         };
     }, []);
 
-    if (activeCount === 0 || isSidebarOpen) return null;
-
-    return (
-        <div className="fixed bottom-4 right-14 z-[100] bg-black/80 border border-osrs-gold rounded-lg p-3 shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
-            <div className="relative">
-                <Bell className="w-5 h-5 text-osrs-gold animate-swing" />
-                <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
-                    {activeCount}
-                </span>
-            </div>
-            <div className="text-xs">
-                <p className="text-osrs-yellow font-bold">Price Monitor Active</p>
-                <p className="text-gray-400 text-[10px]">
-                    Last check: {lastCheck?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) || 'Starting...'}
-                </p>
-            </div>
-        </div>
-    );
+    // Status is shown by the Market Watch launcher and drawer (AlertSidebar)
+    return null;
 };
 
 export default PriceAlertMonitor;

@@ -9,6 +9,8 @@ const mapping = [
     { id: 3, name: 'Members bow', members: true, limit: 1000, value: 1000, highalch: 600, lowalch: 400, icon: '', examine: '' },
     { id: 4, name: 'Unpriced relic', members: true, limit: 0, value: 0, highalch: 0, lowalch: 0, icon: '', examine: '' },
     { id: 5, name: 'Alchable platebody', members: true, limit: 100, value: 5000, highalch: 3000, lowalch: 2000, icon: '', examine: '' },
+    { id: 6, name: 'Spiky gem', members: false, limit: 1000, value: 1000, highalch: 0, lowalch: 0, icon: '', examine: '' },
+    { id: 7, name: 'Fake margin ore', members: false, limit: 1000, value: 1000, highalch: 0, lowalch: 0, icon: '', examine: '' },
     { id: 561, name: 'Nature rune', members: false, limit: 18000, value: 180, highalch: 108, lowalch: 72, icon: '', examine: '' },
 ];
 
@@ -18,7 +20,17 @@ const latest = {
         2: { high: 1100, highTime: now - 86400, low: 1000, lowTime: now - 86400 },
         3: { high: 1100, highTime: now, low: 1000, lowTime: now },
         5: { high: 2500, highTime: now, low: 2400, lowTime: now },
+        6: { high: 2000, highTime: now, low: 1000, lowTime: now },
+        7: { high: 1200, highTime: now, low: 1000, lowTime: now },
         561: { high: 110, highTime: now, low: 100, lowTime: now },
+    },
+};
+
+// Last hour's averages: the gem's 2000 sale was a one-off, the ore really trades at a loss
+const hour = {
+    data: {
+        6: { avgHighPrice: 1050, highPriceVolume: 500, avgLowPrice: 1000, lowPriceVolume: 500 },
+        7: { avgHighPrice: 1000, highPriceVolume: 500, avgLowPrice: 1010, lowPriceVolume: 500 },
     },
 };
 
@@ -43,7 +55,7 @@ let analyzeMarket: typeof import('./market').analyzeMarket;
 
 beforeEach(async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-        const body = url.endsWith('/mapping') ? mapping : url.endsWith('/latest') ? latest : volumes;
+        const body = url.endsWith('/mapping') ? mapping : url.endsWith('/latest') ? latest : url.endsWith('/1h') ? hour : volumes;
         return new Response(JSON.stringify(body), { status: 200 });
     }));
     vi.resetModules(); // fresh mapping cache per test
@@ -67,6 +79,20 @@ describe('analyzeMarket (flipping)', () => {
         expect(sword.profit).toBe(1100 - 1000 - 22);
         expect(sword.marketLow).toBe(1000);
         expect(sword.marketHigh).toBe(1100);
+    });
+
+    it('values a margin from recent averages, not a one-off trade', async () => {
+        const { parsedItems } = await analyzeMarket(settings());
+        const gem = parsedItems.find(i => i.id === 6)!;
+        expect(gem.sell).toBe(1050);
+        expect(gem.profit).toBe(1050 - 1000 - 21);
+        expect(gem.marketHigh).toBe(2000);
+        expect(gem.priceBasis).toBe('average');
+    });
+
+    it('drops items whose margin disappears on average prices', async () => {
+        const { parsedItems } = await analyzeMarket(settings());
+        expect(parsedItems.some(i => i.id === 7)).toBe(false);
     });
 
     it('skips prices older than 12 hours', async () => {
@@ -101,5 +127,23 @@ describe('analyzeMarket (high alchemy)', () => {
         const plate = parsedItems.find(i => i.id === 5)!;
         expect(plate.buy).toBe(2500);
         expect(plate.profit).toBe(3000 - 2500 - 100);
+    });
+});
+
+describe('averageSides', () => {
+    it('ignores an hourly average built from a single trade', async () => {
+        const { averageSides } = await import('./market');
+        const hour = { avgHighPrice: 50000, highPriceVolume: 1, avgLowPrice: 16914, lowPriceVolume: 5 };
+        const day = { avgHighPrice: 14594, highPriceVolume: 150, avgLowPrice: 14708, lowPriceVolume: 433 };
+        expect(averageSides(hour, day)).toEqual({ low: 16914, high: 14594 });
+        expect(averageSides(undefined, { avgHighPrice: 10, highPriceVolume: 2, avgLowPrice: 9, lowPriceVolume: 2 })).toBeNull();
+    });
+});
+
+describe('realisticPrices', () => {
+    it('pays the higher buy and expects the lower sell', async () => {
+        const { realisticPrices } = await import('./market');
+        expect(realisticPrices(100, 130, { low: 110, high: 120 })).toEqual({ buy: 110, sell: 120, basis: 'average' });
+        expect(realisticPrices(100, 130, null)).toEqual({ buy: 100, sell: 130, basis: 'latest' });
     });
 });

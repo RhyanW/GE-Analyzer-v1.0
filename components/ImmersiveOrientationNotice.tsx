@@ -11,11 +11,10 @@ const ImmersiveOrientationNotice: React.FC = () => {
         setMounted(true);
 
         const checkState = () => {
-            // Check if any modal is active by looking for common modal indicators
-            // 1. overflow: hidden on body
-            // 2. Presence of a fixed backdrop
+            // A wide view is open: the item detail modal (locks body scroll)
+            // or anything marked data-requires-landscape (the expanded chart)
             const hasHiddenOverflow = document.body.style.overflow === 'hidden';
-            const hasOverlay = !!document.querySelector('.fixed.bg-black') || !!document.querySelector('.backdrop-blur-md');
+            const hasOverlay = !!document.querySelector('[data-requires-landscape]');
 
             const showing = isMobile && (hasHiddenOverflow || hasOverlay) && orientation === 'portrait';
             setIsBlocked(showing);
@@ -49,7 +48,7 @@ const ImmersiveOrientationNotice: React.FC = () => {
                 width: '100vw',
                 height: '100vh',
                 zIndex: 999999,
-                backgroundColor: '#111111'
+                backgroundColor: 'rgb(var(--c-bg))'
             }}
         >
             <div className="relative w-24 h-48 border-4 border-osrs-gold rounded-[2rem] p-2 mb-8 animate-orientation-rotate">
@@ -61,8 +60,8 @@ const ImmersiveOrientationNotice: React.FC = () => {
                 </div>
             </div>
 
-            <h2 className="text-osrs-gold font-fantasy text-2xl mb-4 tracking-wider animate-pulse uppercase">
-                Rotate Your Device
+            <h2 className="text-osrs-gold font-fantasy text-2xl font-semibold mb-3 tracking-wide">
+                Rotate your device
             </h2>
             <p className="text-gray-400 text-sm max-w-[250px] leading-relaxed">
                 This view requires more screen space. Please turn your device sideways to continue.

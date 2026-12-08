@@ -58,6 +58,31 @@ export interface ParsedItem {
   guidePrice?: number; // Official GE Guide Price
   marketLow: number; // Raw Wiki `low` price (where buy offers fill)
   marketHigh: number; // Raw Wiki `high` price (where sell offers fill)
+  /** Where buy/sell came from: blended with recent averages, or the latest trades only */
+  priceBasis?: 'average' | 'latest';
+  /** 12-month daily price summary, loaded after the scan */
+  history?: PriceHistorySummary | null;
+}
+
+/** What a year of daily prices says about an item right now. */
+export interface PriceHistorySummary {
+  /** Current mid price */
+  current: number;
+  low12m: number;
+  high12m: number;
+  avg12m: number;
+  /** Share of the last 12 months' days that traded below today's price (0 = yearly low, 1 = yearly high) */
+  position: number;
+  /** Price change over the last 30 / 90 days, as a fraction */
+  change30d: number | null;
+  change90d: number | null;
+  /** How the price moved over the next 30 days at this time last year, as a fraction */
+  seasonalNext30d: number | null;
+  /** Average price per calendar month (index 0 = January), null where no data */
+  monthly: Array<number | null>;
+  /** Weekly mid prices over the year, oldest first, for a sparkline */
+  weekly: number[];
+  days: number;
 }
 
 export interface MarketResponseData {

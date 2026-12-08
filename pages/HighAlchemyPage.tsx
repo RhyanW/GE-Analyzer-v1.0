@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import FlipForm from '../components/FlipForm';
 import ResultsDisplay from '../components/ResultsDisplay';
+import PageHeader from '../components/PageHeader';
+import { LoadingState, Notice } from '../components/ui';
 import { useMarketAnalysis } from '../hooks/useMarketAnalysis';
 import { getPlayerStats } from '../services/osrs';
+import { toolForPath } from '../config/tools';
 import { FlipSettings, PlayerStats, StrategyType } from '../types';
-import { Activity } from 'lucide-react';
 
 const HighAlchemyPage: React.FC = () => {
-    const { search, data, error, loading, isRefreshing, lastUpdated, isBusy } = useMarketAnalysis();
+    const { search, data, error, loading, isRefreshing, lastUpdated, isBusy, historyLoading } = useMarketAnalysis();
     const [playerStats, setPlayerStats] = useState<PlayerStats | null>(null);
     const [statsError, setStatsError] = useState<string | null>(null);
 
@@ -29,11 +31,8 @@ const HighAlchemyPage: React.FC = () => {
     };
 
     return (
-        <div className="animate-fade-in w-full max-w-7xl mx-auto">
-            <div className="mb-6 text-center">
-                <h2 className="text-3xl font-fantasy text-purple-400 mb-2">High Alchemy Calculator</h2>
-                <p className="text-gray-400 text-sm">Find the best items to alch for profit and magic XP.</p>
-            </div>
+        <div>
+            <PageHeader tool={toolForPath('/alchemy')!} />
 
             <FlipForm
                 onSearch={handleSearch}
@@ -43,25 +42,15 @@ const HighAlchemyPage: React.FC = () => {
             />
 
             {error && (
-                <div className="bg-red-900/50 border border-red-500 text-red-200 p-4 rounded-lg text-center animate-pulse mb-8">
-                    <p className="font-bold">Market Analysis Failed</p>
-                    <p className="text-sm">{error}</p>
-                </div>
+                <Notice tone="error" title="Market analysis failed" className="mb-8">{error}</Notice>
             )}
 
             {statsError && (
-                <div className="bg-yellow-900/30 border border-yellow-600/60 text-yellow-200 p-3 rounded-lg text-center text-sm mb-6">
-                    XP estimates unavailable: {statsError}
-                </div>
+                <Notice tone="warning" title="XP estimates unavailable" className="mb-6">{statsError}</Notice>
             )}
 
-            {/* Initial Loading State */}
             {loading && !data && (
-                <div className="text-center py-20 animate-pulse">
-                    <Activity className="w-16 h-16 text-purple-500 mx-auto mb-4 animate-bounce" />
-                    <h3 className="text-xl font-fantasy text-purple-400">Finding Alchables...</h3>
-                    <p className="text-gray-500 text-sm mt-2">Checking Nature Rune prices and GE margins</p>
-                </div>
+                <LoadingState title="Finding alchables" subtitle="Checking nature rune prices and alch values" accent="text-osrs-magic" />
             )}
 
             {data && (
@@ -71,6 +60,7 @@ const HighAlchemyPage: React.FC = () => {
                     isRefreshing={isBusy}
                     autoRefresh={true}
                     lastUpdated={lastUpdated}
+                    historyLoading={historyLoading}
                     playerStats={playerStats}
                 />
             )}

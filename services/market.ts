@@ -6,6 +6,7 @@ import { FlipSettings, MarketResponseData, ParsedItem, StrategyType, WikiItemMap
 const MAPPING_URL = 'https://prices.runescape.wiki/api/v1/osrs/mapping';
 const LATEST_PRICES_URL = 'https://prices.runescape.wiki/api/v1/osrs/latest';
 const VOLUME_24H_URL = 'https://prices.runescape.wiki/api/v1/osrs/24h';
+const AVERAGE_1H_URL = 'https://prices.runescape.wiki/api/v1/osrs/1h';
 const NATURE_RUNE_ID = 561;
 
 // In-memory cache
@@ -41,26 +42,59 @@ export const fetchLatestPrices = async (): Promise<WikiLatestResponse> => {
 /**
  * Fetches 24h volume data
  */
-const fetch24hVolume = async (): Promise<any> => {
+const fetchAverages = async (url: string): Promise<any> => {
   try {
-    return await fetchJson(VOLUME_24H_URL);
+    return await fetchJson(url);
   } catch (error) {
-    console.error("Volume fetch error:", error);
+    console.error("Average price fetch error:", url, error);
     return { data: {} }; // Return empty data on failure so app doesn't crash
   }
 };
+
+type AverageSides = { low: number; high: number };
+
+/** An average from fewer trades than this is treated as a one-off */
+const MIN_TRADES = 5;
+
+/**
+ * Average price for each side of the market: the last hour if enough trades happened,
+ * otherwise the last 24h. Returns null unless both sides have a usable average.
+ */
+export const averageSides = (hour: any, day: any): AverageSides | null => {
+  const side = (price: 'avgLowPrice' | 'avgHighPrice', volume: 'lowPriceVolume' | 'highPriceVolume') => {
+    for (const d of [hour, day]) {
+      if (d && d[price] > 0 && (d[volume] ?? 0) >= MIN_TRADES) return d[price] as number;
+    }
+    return null;
+  };
+  const low = side('avgLowPrice', 'lowPriceVolume');
+  const high = side('avgHighPrice', 'highPriceVolume');
+  return low !== null && high !== null ? { low, high } : null;
+};
+
+/**
+ * Prices you can realistically trade at. The latest trade on each side can be a one-off,
+ * so pay the higher of the latest and the average buy price, and expect the lower of the
+ * latest and the average sell price.
+ */
+export const realisticPrices = (latestLow: number, latestHigh: number, avg: AverageSides | null) =>
+  avg
+    ? { buy: Math.max(latestLow, Math.round(avg.low)), sell: Math.min(latestHigh, Math.round(avg.high)), basis: 'average' as const }
+    : { buy: latestLow, sell: latestHigh, basis: 'latest' as const };
 
 /**
  * Core Algorithm
  */
 export const analyzeMarket = async (settings: FlipSettings): Promise<MarketResponseData> => {
-  const [mapping, pricesData, volumeData] = await Promise.all([
+  const [mapping, pricesData, volumeData, hourData] = await Promise.all([
     fetchItemMapping(),
     fetchLatestPrices(),
-    fetch24hVolume()
+    fetchAverages(VOLUME_24H_URL),
+    fetchAverages(AVERAGE_1H_URL)
   ]);
   const prices = pricesData.data;
   const volumes = volumeData.data;
+  const hourly = hourData.data ?? {};
 
   // 1. Determine Nature Rune Price (for Alch)
   const natureRunePrice = prices[NATURE_RUNE_ID]?.low || 200; // Fallback if api fails
@@ -132,10 +166,16 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
     // Skip budget check if budget is 0 or if searching for a specific item
     if (!isSpecificItemSearch && settings.budget > 0 && currentBuyPrice > settings.budget) continue;
 
+    const avg = priceData ? averageSides(hourly[item.id], volumes[item.id]) : null;
+    // Without any recent averages a margin can't be checked, so only High risk shows it
+    if (!isSpecificItemSearch && !avg && settings.risk !== RiskLevel.HIGH) continue;
+    const realistic = realisticPrices(currentBuyPrice, currentSellPrice, avg);
+
     if (settings.strategy === StrategyType.HIGH_ALCH) {
       if (!item.highalch) continue;
 
-      buyPrice = currentSellPrice; // You usually insta-buy or buy mid for alching
+      // Alchers insta-buy, so pay the higher of the latest and average insta-buy price
+      buyPrice = avg ? Math.max(currentSellPrice, Math.round(avg.high)) : currentSellPrice;
       sellPrice = item.highalch;
 
       const cost = buyPrice + natureRunePrice;
@@ -144,8 +184,8 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
 
     } else {
       // FLIPPING STRATEGY
-      buyPrice = currentBuyPrice;
-      sellPrice = currentSellPrice;
+      buyPrice = realistic.buy;
+      sellPrice = realistic.sell;
 
       const tax = calculateGeTax(sellPrice);
 
@@ -241,6 +281,7 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
       guidePrice: item.value, // Wiki mapping provides this as 'value'
       marketLow: currentBuyPrice,
       marketHigh: currentSellPrice,
+      priceBasis: realistic.basis,
       trend: calculateTrend(currentBuyPrice, currentSellPrice, volData),
       description: generateDescription(item, profit, roi, settings.strategy, volume24h)
     });

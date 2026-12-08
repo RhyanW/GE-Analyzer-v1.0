@@ -32,13 +32,13 @@ class ErrorBoundary extends React.Component<Props, State> {
     render() {
         if (!this.state.error) return this.props.children;
         return (
-            <div className="max-w-xl mx-auto mt-16 bg-red-900/40 border border-red-500 text-red-200 p-6 rounded-lg text-center">
-                <AlertTriangle className="w-10 h-10 mx-auto mb-3 text-red-400" />
-                <p className="font-bold text-lg mb-1">Something went wrong on this page</p>
-                <p className="text-sm text-red-300 mb-4">{this.state.error.message}</p>
+            <div className="panel max-w-xl mx-auto mt-16 border-osrs-red/40 p-8 text-center">
+                <AlertTriangle className="w-10 h-10 mx-auto mb-3 text-osrs-red" />
+                <p className="font-fantasy text-xl font-semibold text-osrs-text mb-1">Something went wrong on this page</p>
+                <p className="text-sm text-gray-400 mb-5">{this.state.error.message}</p>
                 <button
                     onClick={() => this.setState({ error: null })}
-                    className="px-4 py-2 rounded bg-osrs-gold text-black font-bold hover:brightness-110"
+                    className="btn-primary"
                 >
                     Try again
                 </button>

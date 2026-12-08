@@ -4,8 +4,11 @@ import { MarketResponseData, StrategyType, PlayerStats, ParsedItem, PriceHistory
 import { getNextLevelXp, getItemPriceHistory } from '../services/osrs';
 import { fetchLatestPrices } from '../services/market';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, AreaChart, Area, Brush, ComposedChart, Line, ReferenceLine } from 'recharts';
-import { TrendingUp, TrendingDown, Minus, AlertTriangle, Coins, Box, Filter, XCircle, Sparkles, RefreshCw, Clock, Loader2, ArrowRight, Info, LayoutGrid, List, AlertOctagon, X, Globe, LineChart, Calculator, ArrowUpDown, Plus, ArrowUp, ArrowDown, GripVertical, Maximize2, CircleDot, Bell, BellOff, ExternalLink, RefreshCcw, ShieldCheck, Zap } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, AlertTriangle, Coins, Box, Filter, XCircle, Sparkles, RefreshCw, Clock, Loader2, ArrowRight, Info, LayoutGrid, List, AlertOctagon, X, Globe, LineChart, Calculator, ArrowUpDown, Plus, ArrowUp, ArrowDown, GripVertical, Maximize2, CircleDot, Bell, BellOff, ExternalLink, RefreshCcw, ShieldCheck, Zap, Search } from 'lucide-react';
 import OrientationNotice from './OrientationNotice';
+import { EmptyState } from './ui';
+import YearOutlook from './YearOutlook';
+import { describeHistory } from '../services/history';
 import { addAlert, getAlerts } from '../services/alerts';
 import { breakEvenSellPrice } from '../utils/tax';
 
@@ -16,15 +19,57 @@ interface ResultsDisplayProps {
   autoRefresh?: boolean;
   lastUpdated?: Date | null;
   playerStats?: PlayerStats | null;
+  /** True while 12-month history is loading for the results */
+  historyLoading?: boolean;
 }
 
 type ViewMode = 'grid' | 'list';
-type SortField = 'recommended' | 'profit' | 'hourly' | 'roi' | 'limit' | 'volume' | 'buy' | 'sell' | 'name' | 'buyRate' | 'sellRate';
+type SortField = 'recommended' | 'profit' | 'hourly' | 'roi' | 'limit' | 'volume' | 'buy' | 'sell' | 'name' | 'buyRate' | 'sellRate' | 'yearPosition' | 'seasonal';
 
 interface SortCriterion {
   field: SortField;
   desc: boolean;
 }
+
+const SORT_LABELS: Record<SortField, string> = {
+  recommended: 'Recommended',
+  hourly: 'Hourly profit',
+  profit: 'Profit per item',
+  roi: 'ROI %',
+  limit: 'GE limit',
+  volume: '24h volume',
+  buyRate: 'Buy rate',
+  sellRate: 'Sell rate',
+  buy: 'Buy price',
+  sell: 'Sell price',
+  name: 'Name',
+  yearPosition: '12-month price position',
+  seasonal: 'Seasonal move (last year)',
+};
+
+const TREND_STYLES = {
+  UP: { icon: TrendingUp, cls: 'bg-osrs-green/10 text-osrs-green', label: 'Rising' },
+  DOWN: { icon: TrendingDown, cls: 'bg-osrs-red/10 text-osrs-red', label: 'Falling' },
+  STABLE: { icon: Minus, cls: 'bg-white/5 text-gray-400', label: 'Stable' },
+} as const;
+
+/** Price trend versus the 24h average. */
+const TrendBadge = ({ trend, compact = false }: { trend?: 'UP' | 'DOWN' | 'STABLE'; compact?: boolean }) => {
+  if (!trend) return null;
+  const style = TREND_STYLES[trend];
+  if (compact) {
+    return (
+      <span className={`inline-flex items-center gap-1 text-[11px] ${style.cls.split(' ').pop()}`}>
+        <style.icon className="h-3 w-3" /> {style.label}
+      </span>
+    );
+  }
+  return (
+    <span className={`badge ${style.cls}`} title="Current price versus the 24h average">
+      <style.icon className="h-3 w-3" /> {style.label}
+    </span>
+  );
+};
 
 /**
  * Default alert target: 2% beyond the current price in the alert's direction,
@@ -98,7 +143,8 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
   isRefreshing = false,
   autoRefresh = false,
   lastUpdated,
-  playerStats
+  playerStats,
+  historyLoading = false
 }) => {
   const isAlch = strategy === StrategyType.HIGH_ALCH;
 
@@ -302,6 +348,15 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
             valA = a.name;
             valB = b.name;
             break;
+          // Items without history sort last whichever way you sort
+          case 'yearPosition':
+            valA = a.history?.position ?? (criterion.desc ? -Infinity : Infinity);
+            valB = b.history?.position ?? (criterion.desc ? -Infinity : Infinity);
+            break;
+          case 'seasonal':
+            valA = a.history?.seasonalNext30d ?? (criterion.desc ? -Infinity : Infinity);
+            valB = b.history?.seasonalNext30d ?? (criterion.desc ? -Infinity : Infinity);
+            break;
         }
 
         if (valA === valB) continue; // Move to next criterion if equal
@@ -385,9 +440,12 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 
   // Helper format number
   const formatK = (num: number) => {
-    if (num >= 1000000) return (num / 1000000).toFixed(1) + 'm';
-    if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
-    return num.toString();
+    const abs = Math.abs(num);
+    const sign = num < 0 ? '-' : '';
+    if (abs >= 1e9) return sign + +(abs / 1e9).toFixed(2) + 'B';
+    if (abs >= 1e6) return sign + +(abs / 1e6).toFixed(1) + 'M';
+    if (abs >= 1e3) return sign + +(abs / 1e3).toFixed(1) + 'K';
+    return sign + Math.round(abs).toString();
   };
 
   // XP Calculation helper
@@ -486,512 +544,443 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
     }
   };
 
+  const openAlertFor = (item: ParsedItem) => {
+    setAlertingItem(item);
+    setTargetAlertPrice(defaultAlertTarget(item.marketHigh, 'above'));
+    setAlertCondition('above');
+    setAlertPriceType('sell');
+    setAlertType(AlertType.PRICE);
+    setAlertCategory(AlertCategory.FLIPPING);
+    setIsLogBuy(false);
+    setPurchasePrice(item.marketLow);
+    setQuantity(item.limit || 1);
+  };
+
+  const sortLabel = (field: SortField) => SORT_LABELS[field] ?? field;
+  const hasFilters = minLimit > 0 || minProfit !== '' || maxProfit !== '';
+  const accentText = isAlch ? 'text-osrs-magic' : 'text-osrs-gold';
+  const profitClass = (n: number) => (n < 0 ? 'text-osrs-red' : 'text-osrs-green');
+  const signed = (n: number) => `${n < 0 ? '−' : '+'}${Math.abs(n).toLocaleString()}`;
+  const limitText = (limit: number) => (limit === -1 ? '∞' : limit ? limit.toLocaleString() : '?');
+
   return (
-    <div className="space-y-8 animate-fade-in relative">
-      {/* Refreshing Overlay/Indicator - Keeping this as a secondary visual hint */}
-      {isRefreshing && (
-        <div className="absolute top-2 right-2 z-50 bg-black/80 text-osrs-gold px-3 py-1 rounded-full flex items-center gap-2 text-xs border border-osrs-gold shadow-lg animate-pulse">
-          <Loader2 className="w-3 h-3 animate-spin" /> Refreshing Data...
-        </div>
-      )}
-
-      {/* Status Bar */}
-      <div className="bg-osrs-panel border-2 border-osrs-border rounded-lg p-4 shadow-lg flex flex-col md:flex-row justify-between items-center gap-4">
-        <div className="flex items-center gap-4">
-          {/* Last Updated / Status */}
-          {isRefreshing ? (
-            <div className="flex items-center gap-2 text-sm text-osrs-gold animate-pulse font-bold">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Updating Market Data...</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 text-sm text-gray-400">
-              <Clock className="w-4 h-4" />
-              <span>
-                Last Updated: <span className="text-osrs-gold font-mono">{lastUpdated ? lastUpdated.toLocaleTimeString() : 'Just now'}</span>
+    <div className="relative space-y-6 animate-fade-in">
+      {/* Status bar: summary, freshness, player */}
+      <div className="panel flex flex-col gap-4 p-4 md:flex-row md:items-center md:justify-between md:p-5">
+        <div className="min-w-0">
+          <p className="text-sm text-gray-300">{data.text}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+            {isRefreshing ? (
+              <span className={`flex items-center gap-1.5 font-semibold ${accentText}`}>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Refreshing prices…
               </span>
-            </div>
-          )}
-
-          {playerStats && isAlch && (
-            <div className="group relative flex items-center gap-2 text-sm bg-black/30 px-3 py-1 rounded-full border border-purple-900/50 cursor-help">
-              <Sparkles className="w-4 h-4 text-purple-400" />
-              <span className="text-purple-200">Lvl {playerStats.magic.level} Magic</span>
-
-              {/* Tooltip for Status Bar */}
-              <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 hidden group-hover:block w-56 p-3 bg-black/95 border border-purple-500 rounded-lg text-xs text-gray-200 shadow-xl z-50 pointer-events-none">
-                <div className="font-bold text-purple-300 mb-1">OSRS HiScores Data</div>
-                <p>Using your current level to calculate XP remaining and time to next level.</p>
-                <div className="mt-1 pt-1 border-t border-purple-900/50 flex justify-between text-[10px] text-gray-400">
-                  <span>Current XP:</span>
-                  <span className="font-mono">{playerStats.magic.xp.toLocaleString()}</span>
-                </div>
-                <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-black/95 border-b border-r border-purple-500 rotate-45"></div>
-              </div>
-            </div>
-          )}
+            ) : (
+              <span className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" />
+                Updated <span className="font-mono text-gray-300">{lastUpdated ? lastUpdated.toLocaleTimeString() : 'just now'}</span>
+              </span>
+            )}
+            {autoRefresh && (
+              <span className="flex items-center gap-1.5">
+                <RefreshCw className="h-3.5 w-3.5" /> Auto-refresh every 5 min
+              </span>
+            )}
+            {historyLoading && (
+              <span className="flex items-center gap-1.5">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading 12-month history…
+              </span>
+            )}
+          </div>
         </div>
 
-      </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {playerStats && isAlch && (
+            <div
+              className="flex items-center gap-2 rounded-full border border-osrs-magic/40 bg-osrs-magic/10 px-3 py-1.5 text-sm"
+              title={`Current Magic XP: ${playerStats.magic.xp.toLocaleString()}`}
+            >
+              <Sparkles className="h-4 w-4 text-osrs-magic" />
+              <span className="font-semibold text-osrs-text">Lvl {playerStats.magic.level}</span>
+              <span className="text-gray-400">Magic</span>
+            </div>
+          )}
 
-      {/* Recommended Sort Explanation - Only show if using Recommended sort */}
+          <div className="segmented !p-0.5" role="group" aria-label="View">
+            <button onClick={() => setViewMode('grid')} className={`!px-2.5 ${viewMode === 'grid' ? 'is-active' : ''}`} title="Card view" aria-pressed={viewMode === 'grid'}>
+              <LayoutGrid className="h-4 w-4" />
+            </button>
+            <button onClick={() => setViewMode('list')} className={`!px-2.5 ${viewMode === 'list' ? 'is-active' : ''}`} title="Table view" aria-pressed={viewMode === 'list'}>
+              <List className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
 
       {/* Filter & Sort Controls */}
       {data.parsedItems.length > 0 && (
-        <div className={`bg-osrs-panel border-2 border-osrs-border rounded-lg p-4 shadow-lg transition-opacity duration-300 ${isRefreshing ? 'opacity-70 pointer-events-none' : 'opacity-100'}`}>
-          <div className="flex flex-col md:flex-row items-center justify-between mb-4 border-b border-osrs-border pb-2 gap-4">
+        <div className={`panel p-4 md:p-5 transition-opacity ${isRefreshing ? 'pointer-events-none opacity-70' : ''}`}>
+          <div className="mb-4 flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">
-              <Filter className="text-osrs-gold w-5 h-5" />
-              <h3 className="text-osrs-gold font-fantasy text-lg">Filter & Sort</h3>
+              <Filter className={`h-4 w-4 ${accentText}`} />
+              <h3 className="section-title !text-base">Filter &amp; sort</h3>
             </div>
-
-            <div className="flex items-center gap-4">
-              {/* View Toggle */}
-              <div className="flex bg-black/30 rounded p-1 border border-osrs-border">
-                <button
-                  onClick={() => setViewMode('grid')}
-                  className={`p-1.5 rounded transition-colors ${viewMode === 'grid' ? 'bg-osrs-border text-osrs-gold' : 'text-gray-500 hover:text-gray-300'}`}
-                  title="Grid View"
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setViewMode('list')}
-                  className={`p-1.5 rounded transition-colors ${viewMode === 'list' ? 'bg-osrs-border text-osrs-gold' : 'text-gray-500 hover:text-gray-300'}`}
-                  title="List View"
-                >
-                  <List className="w-4 h-4" />
-                </button>
-              </div>
-
-              <span className="text-xs text-gray-500">
-                Showing {displayedItems.length} of {data.parsedItems.length} items
+            <div className="flex items-center gap-3 text-xs text-gray-500">
+              <span>
+                Showing <span className="font-mono text-gray-300">{displayedItems.length}</span> of{' '}
+                <span className="font-mono text-gray-300">{data.parsedItems.length}</span>
               </span>
+              {hasFilters && (
+                <button onClick={() => { setMinLimit(0); setMinProfit(''); setMaxProfit(''); }} className="font-semibold text-osrs-gold hover:underline">
+                  Reset
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-            {/* Min GE Limit */}
-            <div className="flex flex-col gap-1">
-              <label className="text-xs text-gray-400 uppercase font-bold">Min GE Limit</label>
-              <input
-                type="number"
-                value={minLimit}
-                onChange={(e) => setMinLimit(Number(e.target.value))}
-                className="bg-black/30 border border-osrs-border rounded px-3 py-2 text-white text-sm focus:border-osrs-gold outline-none"
-                placeholder="e.g. 1000"
-              />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-12">
+            <div className="lg:col-span-2">
+              <label className="label" htmlFor="f-limit">Min GE limit</label>
+              <input id="f-limit" type="number" value={minLimit || ''} onChange={(e) => setMinLimit(Number(e.target.value))} className="input py-2 text-sm font-mono" placeholder="Any" />
+            </div>
+            <div className="lg:col-span-2">
+              <label className="label" htmlFor="f-minprofit">Min profit</label>
+              <input id="f-minprofit" type="number" value={minProfit} onChange={(e) => setMinProfit(e.target.value === '' ? '' : Number(e.target.value))} className="input py-2 text-sm font-mono" placeholder="Any" />
+            </div>
+            <div className="lg:col-span-2">
+              <label className="label" htmlFor="f-maxprofit" title="Items with a higher margin are dimmed as likely outliers">Dim above</label>
+              <input id="f-maxprofit" type="number" value={maxProfit} onChange={(e) => setMaxProfit(e.target.value)} className="input py-2 text-sm font-mono" placeholder="No limit" />
             </div>
 
-            {/* Min Profit */}
-            <div className="flex flex-col gap-1">
-              <label className="text-xs text-gray-400 uppercase font-bold">Min Profit (GP)</label>
-              <input
-                type="number"
-                value={minProfit}
-                onChange={(e) => setMinProfit(e.target.value === '' ? '' : Number(e.target.value))}
-                className="bg-black/30 border border-osrs-border rounded px-3 py-2 text-white text-sm focus:border-osrs-gold outline-none"
-                placeholder="e.g. 100"
-              />
-            </div>
+            <div className="sm:col-span-3 lg:col-span-6">
+              <span className="label">Sort by <span className="normal-case tracking-normal font-normal text-gray-600">drag to reorder</span></span>
+              <div className="flex flex-wrap items-center gap-2">
+                {sortCriteria.map((criterion, idx) => (
+                  <div
+                    key={criterion.field}
+                    draggable
+                    onDragStart={() => handleDragStart(idx)}
+                    onDragOver={handleDragOver}
+                    onDrop={() => handleDrop(idx)}
+                    className={`flex cursor-move items-center gap-1 rounded-md border border-osrs-gold/40 bg-osrs-gold/10 py-1 pl-1.5 pr-1 text-xs font-semibold text-osrs-gold transition-opacity ${draggedIndex === idx ? 'opacity-40' : ''}`}
+                  >
+                    <GripVertical className="h-3 w-3 opacity-50" />
+                    {sortLabel(criterion.field)}
+                    {criterion.field !== 'recommended' && (
+                      <button
+                        onClick={() => setSortCriteria(sortCriteria.map((c, i) => i === idx ? { ...c, desc: !c.desc } : c))}
+                        className="rounded p-0.5 hover:bg-osrs-gold/20"
+                        title={criterion.desc ? 'Highest first' : 'Lowest first'}
+                      >
+                        {criterion.desc ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />}
+                      </button>
+                    )}
+                    {!(criterion.field === 'recommended' && sortCriteria.length === 1) && (
+                      <button
+                        onClick={() => {
+                          const next = sortCriteria.filter((_, i) => i !== idx);
+                          setSortCriteria(next.length ? next : [{ field: 'recommended', desc: true }]);
+                        }}
+                        className="rounded p-0.5 hover:bg-osrs-red/20 hover:text-osrs-red"
+                        title="Remove"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
 
-            {/* Max Profit */}
-            <div className="flex flex-col gap-1">
-              <label className="text-xs text-gray-400 uppercase font-bold">Max Profit (Filter)</label>
-              <input
-                type="number"
-                value={maxProfit}
-                onChange={(e) => setMaxProfit(e.target.value)}
-                className="bg-black/30 border border-osrs-border rounded px-3 py-2 text-white text-sm focus:border-osrs-gold outline-none focus:bg-black/50 transition-colors"
-                placeholder="Highlight items > this amount"
-              />
-            </div>
-
-            {/* Sort Control */}
-            <div className="flex flex-col gap-1 col-span-1 sm:col-span-2 md:col-span-4 lg:col-span-1">
-              <label className="text-xs text-gray-400 uppercase font-bold">Sort By</label>
-              <div className="flex flex-col gap-2">
-                {/* Add Sort Dropdown */}
-                <div className="relative group/sort">
+                <div className="relative">
                   <select
                     onChange={(e) => {
                       const field = e.target.value as SortField;
                       if (field && !sortCriteria.some(c => c.field === field)) {
-                        setSortCriteria([...sortCriteria.filter(c => c.field !== 'recommended'), { field, desc: true }]);
+                        setSortCriteria([...sortCriteria.filter(c => c.field !== 'recommended'), { field, desc: field !== 'name' }]);
                       }
-                      e.target.value = ""; // Reset select
+                      e.target.value = '';
                     }}
-                    className="w-full bg-black/30 border border-osrs-border rounded px-3 py-2 text-white text-sm focus:border-osrs-gold outline-none appearance-none cursor-pointer"
+                    className="cursor-pointer appearance-none rounded-md border border-dashed border-osrs-border-strong bg-transparent py-1 pl-7 pr-3 text-xs font-semibold text-gray-400 hover:border-osrs-gold/50 hover:text-osrs-text focus:outline-none"
                     defaultValue=""
+                    aria-label="Add sort field"
                   >
-                    <option value="" disabled>+ Add Sort Criterion</option>
-                    <option value="hourly" className="bg-osrs-panel text-gray-200">Hourly Profit</option>
-                    <option value="profit" className="bg-osrs-panel text-gray-200">Profit (Per Item)</option>
-                    <option value="roi" className="bg-osrs-panel text-gray-200">ROI %</option>
-                    <option value="limit" className="bg-osrs-panel text-gray-200">GE Limit</option>
-                    <option value="volume" className="bg-osrs-panel text-gray-200">24h Volume</option>
-                    <option value="buyRate" className="bg-osrs-panel text-gray-200">Buy Rate</option>
-                    <option value="sellRate" className="bg-osrs-panel text-gray-200">Sell Rate</option>
-                    <option value="buy" className="bg-osrs-panel text-gray-200">Buy Price</option>
-                    <option value="sell" className="bg-osrs-panel text-gray-200">Sell Price</option>
-                    <option value="name" className="bg-osrs-panel text-gray-200">Name</option>
+                    <option value="" disabled>Add sort</option>
+                    {(Object.keys(SORT_LABELS) as SortField[])
+                      .filter(f => f !== 'recommended' && !sortCriteria.some(c => c.field === f))
+                      .map(f => <option key={f} value={f} className="bg-osrs-panel text-gray-200">{SORT_LABELS[f]}</option>)}
                   </select>
-                  <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
-                    <Plus className="w-4 h-4" />
-                  </div>
-                </div>
-
-                {/* Active Sort Chips */}
-                <div className="flex flex-wrap gap-2">
-                  {sortCriteria.map((criterion, idx) => (
-                    <div
-                      key={idx}
-                      draggable
-                      onDragStart={() => handleDragStart(idx)}
-                      onDragOver={handleDragOver}
-                      onDrop={() => handleDrop(idx)}
-                      className={`flex items-center gap-1 bg-osrs-gold/20 border border-osrs-gold/50 rounded px-2 py-1 text-xs text-osrs-gold cursor-move ${draggedIndex === idx ? 'opacity-50' : 'opacity-100'} transition-opacity`}
-                    >
-                      <GripVertical className="w-3 h-3 text-osrs-gold/50 mr-1" />
-                      <span className="font-bold">
-                        {criterion.field === 'recommended' ? 'Recommended' :
-                          criterion.field === 'hourly' ? 'Hourly' :
-                            criterion.field === 'buyRate' ? 'Buy Rate' :
-                              criterion.field === 'sellRate' ? 'Sell Rate' :
-                                criterion.field === 'profit' ? 'Profit (Item)' :
-                                  criterion.field.charAt(0).toUpperCase() + criterion.field.slice(1)}
-                      </span>
-                      <button
-                        onClick={() => {
-                          const newCriteria = [...sortCriteria];
-                          newCriteria[idx].desc = !newCriteria[idx].desc;
-                          setSortCriteria(newCriteria);
-                        }}
-                        className="hover:text-white transition-colors"
-                        title={criterion.desc ? "Descending" : "Ascending"}
-                      >
-                        {criterion.desc ? <ArrowDown className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />}
-                      </button>
-                      <button
-                        onClick={() => {
-                          const newCriteria = sortCriteria.filter((_, i) => i !== idx);
-                          if (newCriteria.length === 0) {
-                            setSortCriteria([{ field: 'recommended', desc: true }]);
-                          } else {
-                            setSortCriteria(newCriteria);
-                          }
-                        }}
-                        className="hover:text-red-400 transition-colors ml-1"
-                        title="Remove"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
+                  <Plus className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-500" />
                 </div>
               </div>
             </div>
           </div>
+
+          {/* How it works (collapsed by default) */}
+          <details className="group mt-4 border-t border-osrs-border pt-3 text-sm">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold text-gray-400 hover:text-osrs-text">
+              <Info className="h-3.5 w-3.5" /> How the numbers are calculated
+              <ArrowDown className="h-3 w-3 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-3 grid grid-cols-1 gap-4 text-xs leading-relaxed text-gray-400 md:grid-cols-2">
+              <div>
+                <p className="mb-1 font-semibold text-gray-200">Risk appetite</p>
+                <ul className="space-y-1">
+                  <li><span className="font-semibold text-osrs-green">Low:</span> GE limit ≥ 500 and 24h volume ≥ 2,000, with ROI ≤ 5%.</li>
+                  <li><span className="font-semibold text-osrs-yellow">Medium:</span> GE limit ≥ 50 and 24h volume ≥ 500.</li>
+                  <li><span className="font-semibold text-osrs-red">High:</span> no restrictions, includes illiquid and volatile items.</li>
+                </ul>
+              </div>
+              <div>
+                <p className="mb-1 font-semibold text-gray-200">Recommended order (hourly profit)</p>
+                <p>
+                  <span className="text-osrs-gold">Profit per item × items per hour</span>, where items per hour is the lowest of your
+                  budget, the GE limit (per 4 hours) and 30% of the item's real trade volume.
+                </p>
+              </div>
+            </div>
+          </details>
         </div>
       )}
-
-      {/* Help / Explanation Section */}
-      <div className="bg-blue-900/20 border border-blue-500/30 rounded-lg p-4 mb-6 text-sm text-gray-300">
-        <h4 className="text-blue-400 font-bold mb-2 flex items-center gap-2">
-          <Info className="w-4 h-4" /> How calculations work
-        </h4>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <p className="font-bold text-white mb-1">Risk Appetite:</p>
-            <ul className="list-disc list-inside text-xs space-y-1 text-gray-400">
-              <li><span className="text-green-400 font-bold">Low Risk:</span> High Liquidity Only (GE Limit &ge; 500 OR Daily Vol &ge; 2,000) AND ROI &le; 5%.</li>
-              <li><span className="text-yellow-400 font-bold">Medium Risk:</span> Moderate Liquidity (Limit &ge; 50 OR Daily Vol &ge; 500).</li>
-              <li><span className="text-red-400 font-bold">High Risk:</span> No restrictions. Includes low-volume & high-volatility items.</li>
-            </ul>
-          </div>
-          <div>
-            <p className="font-bold text-white mb-1">Recommended Sort (Hourly Profit):</p>
-            <p className="text-xs text-gray-400 mb-1">
-              Calculated as <span className="text-osrs-gold">Profit/Item &times; Valid Volume</span>.
-            </p>
-            <p className="text-xs text-gray-400">
-              "Valid Volume" is the <u>lowest</u> of:
-            </p>
-            <ul className="list-disc list-inside text-xs space-y-1 text-gray-400 ml-2">
-              <li>Your Budget Capacity (buying power).</li>
-              <li>GE Limit (per 4 hours).</li>
-              <li>Effective Market Rate (30% of actual trade volume).</li>
-            </ul>
-          </div>
-        </div>
-      </div>
 
       {/* No Items Fallback */}
       {displayedItems.length === 0 && data.parsedItems.length > 0 && (
-        <div className="bg-osrs-panel border border-osrs-border rounded-lg p-8 text-center text-gray-500">
-          <XCircle className="w-10 h-10 mx-auto mb-2 opacity-50" />
-          <p>No items match your filters.</p>
-          <button
-            onClick={() => { setMinLimit(0); setMinProfit(''); setMaxProfit(''); }}
-            className="text-osrs-gold text-sm hover:underline mt-2"
-          >
-            Clear Filters
+        <EmptyState icon={XCircle} title="No items match your filters">
+          <button onClick={() => { setMinLimit(0); setMinProfit(''); setMaxProfit(''); }} className="font-semibold text-osrs-gold hover:underline">
+            Clear filters
           </button>
+        </EmptyState>
+      )}
+
+      {data.parsedItems.length === 0 && (
+        <EmptyState icon={Search} title="No opportunities found">
+          Try a bigger budget, a higher risk appetite, or a different item name.
+        </EmptyState>
+      )}
+
+      {/* Table view */}
+      {displayedItems.length > 0 && viewMode === 'list' && (
+        <div className={`panel overflow-hidden transition-opacity ${isRefreshing ? 'opacity-70' : ''}`}>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[980px] text-sm">
+              <thead>
+                <tr className="border-b border-osrs-border bg-osrs-bg/40 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                  <th className="px-4 py-3">Item</th>
+                  <th className="px-3 py-3 text-right">Buy</th>
+                  <th className="px-3 py-3 text-right">{isAlch ? 'Alch value' : 'Sell'}</th>
+                  <th className="px-3 py-3 text-right">{isAlch ? 'Per cast' : 'Margin'}</th>
+                  <th className="px-3 py-3 text-right">ROI</th>
+                  <th className="px-3 py-3 text-right">Limit</th>
+                  <th className="px-3 py-3 text-right">24h vol</th>
+                  <th className="px-3 py-3 text-right">Est. /hr</th>
+                  <th className="px-3 py-3">12 months</th>
+                  <th className="px-3 py-3"><span className="sr-only">Alert</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-osrs-border/60">
+                {displayedItems.map(item => {
+                  const isOverMax = item.profit > maxProfitNum;
+                  const hasAlert = activeAlertIds.includes(item.id);
+                  return (
+                    <tr
+                      key={item.id}
+                      onClick={() => setSelectedItem(item)}
+                      className={`cursor-pointer transition-colors hover:bg-osrs-raised/50 ${isOverMax ? 'opacity-40 hover:opacity-100' : ''}`}
+                    >
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-3">
+                          <ItemIcon name={item.name} id={item.id} />
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-osrs-text">{item.name}</p>
+                            <TrendBadge trend={item.trend} compact />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono text-gray-300">{item.buy.toLocaleString()}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-gray-300">{item.sell.toLocaleString()}</td>
+                      <td className={`px-3 py-2.5 text-right font-mono font-semibold ${profitClass(item.profit)}`}>{signed(item.profit)}</td>
+                      <td className={`px-3 py-2.5 text-right font-mono ${isAlch ? 'text-osrs-magic' : profitClass(item.roi ?? 0)}`}>{(item.roi ?? 0).toFixed(1)}%</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-osrs-orange">{limitText(item.limit)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono text-gray-400">{item.volume ? formatK(item.volume) : '?'}</td>
+                      <td className="px-3 py-2.5 text-right font-mono font-semibold text-osrs-gold">{item.hourlyProfit ? formatK(item.hourlyProfit) : '–'}</td>
+                      <td className="px-3 py-2.5 text-xs">
+                        {item.history ? (() => {
+                          const d = describeHistory(item.history);
+                          const cls = { good: 'text-osrs-green', bad: 'text-osrs-red', neutral: 'text-gray-400' };
+                          return (
+                            <div className="leading-tight">
+                              <p className={cls[d.position.tone]}>{d.position.label}</p>
+                              {d.seasonal && <p className={`text-[11px] ${cls[d.seasonal.tone]}`} title={d.seasonal.label}>Last yr {d.pct(item.history.seasonalNext30d!)}</p>}
+                            </div>
+                          );
+                        })() : <span className="text-gray-600">{historyLoading && item.history === undefined ? '…' : '–'}</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        <button
+                          onClick={(e) => { e.stopPropagation(); openAlertFor(item); }}
+                          className={`rounded-md p-1.5 transition-colors ${hasAlert ? 'bg-osrs-gold/15 text-osrs-gold' : 'text-gray-500 hover:bg-white/5 hover:text-osrs-gold'}`}
+                          aria-label={`Set price alert for ${item.name}`}
+                        >
+                          <Bell className={`h-4 w-4 ${hasAlert ? 'fill-current' : ''}`} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
-
-
-      {/* Detailed Trade Cards Section */}
-      {displayedItems.length > 0 && (
-        <div className={`${viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4' : 'flex flex-col'} gap-4 transition-opacity duration-300 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
-          {displayedItems.map((item, idx) => {
+      {/* Card view */}
+      {displayedItems.length > 0 && viewMode === 'grid' && (
+        <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 transition-opacity ${isRefreshing ? 'opacity-70' : ''}`}>
+          {displayedItems.map((item) => {
             const isOverMax = item.profit > maxProfitNum;
-            const rawMargin = item.sell - item.buy;
-            const impliedCost = rawMargin - item.profit;
-            const hasImpliedCost = impliedCost > 0;
+            const impliedCost = item.sell - item.buy - item.profit;
             const potentialXp = item.limit * 65;
             const levelingInfo = (isAlch && playerStats) ? getLevelingStats(item.limit) : null;
-            const trendIcon = getTrendIcon(item.trend);
+            const hasAlert = activeAlertIds.includes(item.id);
+            const isTracking = activeAlerts.some(a => a.id === item.id && a.isTrackingFlip);
 
             return (
-              <div
-                key={idx}
+              <article
+                key={item.id}
+                data-testid="item-card"
                 onClick={() => setSelectedItem(item)}
-                className={`
-                  bg-osrs-panel border rounded-lg p-4 relative group transition-all cursor-pointer flex flex-col h-full
-                  ${isOverMax ? 'opacity-50 grayscale hover:grayscale-0 hover:opacity-100 border-dashed border-gray-600' :
-                    (isAlch ? 'border-purple-900 hover:border-purple-500' : 'border-osrs-border hover:border-osrs-gold shadow-sm hover:shadow-md')}
-                `}
+                className={`card group relative flex cursor-pointer flex-col p-4 shadow-stone transition-all duration-150 hover:-translate-y-0.5
+                  ${isAlch ? 'hover:border-osrs-magic/50' : 'hover:border-osrs-gold/50'}
+                  ${isOverMax ? 'border-dashed opacity-50 hover:opacity-100' : ''}`}
               >
-                {/* Outlier Badge */}
                 {isOverMax && (
-                  <div className="absolute -top-3 right-4 bg-gray-700 text-gray-200 text-[10px] px-2 py-0.5 rounded-full border border-gray-500 flex items-center gap-1 shadow-md z-10">
-                    <AlertOctagon className="w-3 h-3" /> High Outlier
-                  </div>
+                  <span className="badge absolute -top-2.5 right-3 border border-osrs-border-strong bg-osrs-raised text-gray-300">
+                    <AlertOctagon className="h-3 w-3" /> Outlier
+                  </span>
                 )}
 
-                {/* Header Row */}
-                <div className="flex justify-between items-start mb-3 gap-2">
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <div className="mt-1 flex-shrink-0">
-                      <ItemIcon name={item.name} id={item.id} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-lg font-fantasy text-osrs-yellow leading-tight truncate md:whitespace-normal group-hover:text-osrs-gold transition-colors" title={item.name}>
-                        {item.name}
-                      </h3>
-                      {/* Trend Indicator Mobile/Grid */}
-                      {trendIcon && (
-                        <div className="flex items-center gap-1 text-[10px] text-gray-400 mt-0.5">
-                          {trendIcon}
-                          <span className="font-mono">{item.trend}</span>
-                        </div>
+                {/* Header */}
+                <header className="flex items-start gap-3">
+                  <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-osrs-border bg-osrs-bg/60">
+                    <ItemIcon name={item.name} id={item.id} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="truncate font-semibold leading-snug text-osrs-text transition-colors group-hover:text-osrs-gold" title={item.name}>
+                      {item.name}
+                    </h3>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <TrendBadge trend={item.trend} />
+                      <span className={`badge ${isAlch ? 'bg-osrs-magic/10 text-osrs-magic' : (item.roi ?? 0) < 0 ? 'bg-osrs-red/10 text-osrs-red' : 'bg-osrs-green/10 text-osrs-green'}`}>
+                        ROI {(item.roi ?? 0).toFixed(1)}%
+                      </span>
+                      {isTracking && (
+                        <span className="badge bg-osrs-yellow/10 text-osrs-yellow" title="You are tracking a flip on this item">
+                          <Coins className="h-3 w-3" /> Tracking
+                        </span>
                       )}
                     </div>
                   </div>
-                  <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                    <div className="flex items-center gap-1.5 self-end">
-                      {activeAlerts.find(a => a.id === item.id && a.isTrackingFlip) && (
-                        <div className="flex items-center gap-1 bg-black/40 border border-osrs-yellow/30 px-1.5 py-0.5 rounded shadow-sm" title="Active Flip Tracking">
-                          <Coins size={10} className="text-osrs-gold animate-bounce" />
-                          <span className="text-[8px] text-osrs-yellow font-bold tracking-tighter">ACTIVE</span>
-                        </div>
-                      )}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); openAlertFor(item); }}
+                    className={`-mr-1 -mt-1 rounded-md p-1.5 transition-colors ${hasAlert ? 'bg-osrs-gold/15 text-osrs-gold' : 'text-gray-500 hover:bg-white/5 hover:text-osrs-gold'}`}
+                    aria-label={`Set price alert for ${item.name}`}
+                    title={hasAlert ? 'Alert active, add another' : 'Set price alert'}
+                  >
+                    <Bell className={`h-4 w-4 ${hasAlert ? 'fill-current' : ''}`} />
+                  </button>
+                </header>
 
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setAlertingItem(item);
-                          setTargetAlertPrice(defaultAlertTarget(item.marketHigh, 'above'));
-                          setAlertCondition('above');
-                          setAlertPriceType('sell');
-                          setAlertType(AlertType.PRICE);
-                          setAlertCategory(AlertCategory.FLIPPING);
-                          setIsLogBuy(false);
-                          setPurchasePrice(item.marketLow);
-                          setQuantity(item.limit || 1);
-                        }}
-                        className={`p-1 px-1.5 rounded border transition-all flex items-center gap-1 text-[9px] font-bold ${activeAlertIds.includes(item.id) ? 'bg-osrs-gold text-black border-osrs-gold shadow-lg shadow-osrs-gold/10' : 'border-osrs-gold/40 text-osrs-gold hover:bg-osrs-gold hover:text-black'}`}
-                      >
-                        <Bell size={10} className={activeAlertIds.includes(item.id) ? 'fill-current' : ''} />
-                        Alert
-                      </button>
-                    </div>
-
-                    <span className={`text-[10px] font-mono font-bold px-1.5 py-1 rounded border whitespace-nowrap shadow-sm ${isAlch ? 'text-purple-300 bg-purple-900/30 border-purple-800/50' : (item.roi < 0 ? 'text-rose-500 bg-rose-950/30 border-rose-900/40' : 'text-emerald-500 bg-emerald-950/30 border-emerald-900/40')}`}>
-                      ROI: {item.roi?.toFixed(1) || '0.0'}%
-                    </span>
+                {/* Headline numbers */}
+                <div className="mt-4 flex items-end justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">{isAlch ? 'Profit per cast' : 'Margin after tax'}</p>
+                    <p className={`font-mono text-2xl font-semibold leading-tight ${profitClass(item.profit)}`}>
+                      {signed(item.profit)}<span className="ml-1 text-xs font-normal text-gray-500">gp</span>
+                    </p>
                   </div>
+                  {item.hourlyProfit ? (
+                    <div className="text-right">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Est. per hour</p>
+                      <p className="font-mono text-lg font-semibold leading-tight text-osrs-gold">{formatK(item.hourlyProfit)}</p>
+                    </div>
+                  ) : null}
                 </div>
 
+                {/* Stats */}
+                <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-osrs-border bg-osrs-border text-xs">
+                  {[
+                    { label: 'Buy', value: item.buy.toLocaleString(), cls: 'text-gray-200' },
+                    { label: isAlch ? 'Alch value' : 'Sell', value: item.sell.toLocaleString(), cls: 'text-gray-200' },
+                    { label: 'GE limit', value: limitText(item.limit), cls: 'text-osrs-orange' },
+                    { label: '24h volume', value: item.volume ? formatK(item.volume) : '?', cls: 'text-osrs-blue' },
+                  ].map(stat => (
+                    <div key={stat.label} className="bg-osrs-card px-3 py-2">
+                      <dt className="text-[10px] uppercase tracking-wider text-gray-500">{stat.label}</dt>
+                      <dd className={`mt-0.5 font-mono font-medium ${stat.cls}`}>{stat.value}</dd>
+                    </div>
+                  ))}
+                </dl>
 
-                {/* Content Layout */}
-                <div className={`flex-1 ${viewMode === 'list' ? 'flex flex-col md:flex-row gap-4' : 'flex flex-col gap-2'}`}>
+                {/* Costs */}
+                <p className="mt-3 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-500">
+                  {impliedCost > 0 && (
+                    <span>{isAlch ? 'Nature rune' : 'GE tax'} <span className="font-mono text-gray-400">−{impliedCost.toLocaleString()}</span></span>
+                  )}
+                  {item.limit > 0 && (
+                    <span>Max per 4h <span className="font-mono text-gray-400">{formatK(item.profit * item.limit)}</span></span>
+                  )}
+                  {isAlch && item.limit > 0 && (
+                    <span className="text-osrs-magic/80">+{potentialXp.toLocaleString()} XP / 4h</span>
+                  )}
+                </p>
 
-                  {/* Left Column (Stats) */}
-                  <div className={`flex-1 ${viewMode === 'list' ? 'min-w-[200px]' : ''}`}>
-                    <div className="flex items-center justify-between text-sm mb-3 px-2 py-1 bg-black/20 rounded border border-osrs-border/10">
-                      <div className="flex items-center gap-1 text-gray-400">
-                        <Box className="w-3 h-3" />
-                        <span className="text-xs uppercase">GE Limit</span>
-                      </div>
-                      <span className="font-mono text-osrs-orange">
-                        {item.limit === -1 ? 'Unlimited' : (item.limit ? item.limit.toLocaleString() : 'Unknown')} / 4h
+                <YearOutlook history={item.history} loading={historyLoading} />
+
+                {/* Leveling (alchemy with a player) */}
+                {levelingInfo && (
+                  <div
+                    className="mt-3 rounded-lg border border-osrs-magic/30 bg-osrs-magic/10 px-3 py-2 text-xs"
+                    title={`65 XP per cast at up to ~1,200 casts/hr. This item allows ${Math.floor(levelingInfo.effectiveSpeedPerHour).toLocaleString()} casts/hr.`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1 font-semibold text-osrs-magic">
+                        <ArrowRight className="h-3 w-3" /> Level {levelingInfo.nextLevel}
                       </span>
+                      <span className="font-mono text-gray-300">{levelingInfo.hoursToLevel} h</span>
                     </div>
-
-                    <div className="flex flex-col gap-1 mb-3 px-2 py-1 bg-black/20 rounded border border-osrs-border/10">
-                      <div className="flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-1 text-gray-400">
-                          <TrendingUp className="w-3 h-3" />
-                          <span className="text-xs uppercase">24h Vol</span>
-                        </div>
-                        <span className="font-mono text-blue-300">
-                          {item.volume ? formatK(item.volume) : '?'}
-                        </span>
-                      </div>
-                      {/* Volume Split */}
-                      {/* Volume Split & Rates */}
-                      {(item.volumeHigh !== undefined && item.volumeLow !== undefined) && (
-                        <div className="flex flex-col gap-1 border-t border-gray-700/50 pt-1 mt-1">
-                          <div className="flex justify-between text-[10px] font-mono">
-                            <span title="High Price Volume (Aggressive Buys)" className="text-green-400/90">Vol H: {formatK(item.volumeHigh)}</span>
-                            <span title="Low Price Volume (Aggressive Sells)" className="text-red-400/90">Vol L: {formatK(item.volumeLow)}</span>
-                          </div>
-                          {(item.buyRate !== undefined && item.sellRate !== undefined) && (
-                            <div className="flex justify-between text-[10px] font-mono bg-black/20 rounded px-1">
-                              <span title="Est. Buy Rate (items/hr)" className="text-gray-300">Buy: <span className="text-white">{Math.round(item.buyRate).toLocaleString()}</span>/hr</span>
-                              <span title="Est. Sell Rate (items/hr)" className="text-gray-300">Sell: <span className="text-white">{Math.round(item.sellRate).toLocaleString()}</span>/hr</span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="bg-black/30 p-2 rounded mb-3 space-y-1 text-xs font-mono text-gray-300 border border-osrs-border/10">
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">{isAlch ? 'High Alch' : 'Sell Price'}</span>
-                        <span>{item.sell.toLocaleString()}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">- {isAlch ? 'Buy Price' : 'Buy Price'}</span>
-                        <span className="text-red-400">-{item.buy.toLocaleString()}</span>
-                      </div>
-                      {hasImpliedCost && (
-                        <div className="flex justify-between border-b border-gray-700 pb-1">
-                          <span className="text-gray-500">- {isAlch ? 'Nat Rune' : 'GE Tax (2%)'}</span>
-                          <span className="text-red-400">-{impliedCost.toLocaleString()}</span>
-                        </div>
-                      )}
-                      <div className="flex justify-between pt-1 font-bold">
-                        <span className="text-osrs-gold uppercase text-[10px] tracking-tighter">= Margin</span>
-                        <span className={item.profit < 0 ? 'text-rose-500' : 'text-emerald-400'}>
-                          {item.profit < 0 ? '-' : ''}{Math.abs(item.profit).toLocaleString()}
-                        </span>
-                      </div>
-                    </div>
+                    <p className="mt-0.5 text-gray-500">
+                      {levelingInfo.xpNeeded.toLocaleString()} XP to go
+                      {levelingInfo.isGeLimited && <span className="text-osrs-orange"> · limited by GE limit</span>}
+                    </p>
                   </div>
-
-                  {/* Right Column (Leveling & Totals) */}
-                  <div className={`flex-1 flex flex-col justify-between ${viewMode === 'list' ? 'border-l border-osrs-border/20 pl-4' : ''}`}>
-
-                    {levelingInfo && (
-                      <div className="group/tooltip relative mb-3 bg-purple-900/20 border border-purple-900/50 rounded p-2 text-xs cursor-help">
-                        {/* Tooltip */}
-                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 hidden group-hover/tooltip:block w-64 p-3 bg-black/95 border border-osrs-gold rounded-lg text-xs text-gray-200 shadow-xl z-50 pointer-events-none">
-                          <p className="font-bold text-osrs-gold mb-2">Efficiency Calculation</p>
-                          <ul className="space-y-1 list-disc pl-3 text-gray-300">
-                            <li><strong className="text-white">XP/Cast:</strong> 65 Magic XP</li>
-                            <li><strong className="text-white">Max Speed:</strong> ~1,200 casts/hr</li>
-                            <li><strong className="text-white">Effective Speed:</strong> {Math.floor(levelingInfo.effectiveSpeedPerHour).toLocaleString()} casts/hr</li>
-                          </ul>
-                          <p className="mt-2 text-gray-400 italic text-[10px]">
-                            Time is determined by the slower of your casting speed or the GE Buy Limit for this item.
-                          </p>
-                          <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-black/95 border-b border-r border-osrs-gold rotate-45"></div>
-                        </div>
-
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-purple-300 font-bold flex items-center gap-1">
-                            <ArrowRight className="w-3 h-3" /> Lvl {levelingInfo.nextLevel}
-                          </span>
-                          <span className="text-gray-400">{levelingInfo.xpNeeded.toLocaleString()} XP left</span>
-                        </div>
-                        <div className="text-gray-300">
-                          Time: <span className="text-white font-bold">{levelingInfo.hoursToLevel} hrs</span>
-                        </div>
-                        {levelingInfo.isGeLimited && (
-                          <div className="text-[10px] text-red-400 mt-1 italic flex items-center gap-1">
-                            <Info className="w-3 h-3" /> Slowed by GE Limit ({item.limit / 4}/hr)
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <div className={`border-t pt-3 flex items-center justify-between mt-auto ${isAlch ? 'bg-purple-900/20 border-purple-900' : 'bg-osrs-panel/50 border-osrs-border'}`}>
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-2 text-osrs-gold">
-                          <Coins className="w-4 h-4" />
-                          <span className="text-xs font-bold uppercase">{isAlch ? 'Net Profit' : 'Profit'}</span>
-                        </div>
-
-                        <div className="flex flex-col mt-1">
-                          {item.hourlyProfit && (
-                            <span className="text-[10px] text-osrs-gold font-bold">
-                              Est. {formatK(item.hourlyProfit)} / hr
-                            </span>
-                          )}
-                          {item.limit !== 0 && (
-                            <span className="text-[10px] text-gray-500">
-                              Max: {item.limit === -1 ? 'Unlimited' : formatK(item.profit * item.limit)} / 4h
-                            </span>
-                          )}
-                          {isAlch && item.limit > 0 && (
-                            <div className="flex items-center gap-1 text-[10px] text-purple-400">
-                              <Sparkles className="w-3 h-3" />
-                              <span>+{potentialXp.toLocaleString()} XP/4h</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <span className={`text-lg font-bold font-mono ${item.profit < 0 ? 'text-rose-500' : 'text-emerald-400'}`}>
-                        {item.profit < 0 ? '-' : ''}{Math.abs(item.profit).toLocaleString()} gp
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+                )}
+              </article>
             );
           })}
         </div>
       )}
-
       {selectedItem && createPortal(
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-0 md:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
+        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-0 md:p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
           <div
-            className="bg-osrs-bg border-y-2 lg:border-2 border-osrs-gold rounded-none lg:rounded-lg shadow-2xl w-screen h-screen lg:w-auto lg:h-auto lg:max-w-[70vw] lg:max-h-[90vh] flex flex-col relative overflow-hidden"
+            className="bg-osrs-bg lg:border border-osrs-border-strong rounded-none lg:rounded-2xl shadow-2xl w-screen h-screen lg:w-[min(1100px,92vw)] lg:h-auto lg:max-h-[90vh] animate-in flex flex-col relative overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="p-4 border-b border-osrs-border bg-osrs-panel flex items-center justify-between">
+            <div className="trim-gold px-4 py-4 md:px-6 border-b border-osrs-border bg-osrs-panel flex items-center justify-between">
               <div className="flex items-center gap-4">
                 <ItemIcon name={selectedItem.name} id={selectedItem.id} size="lg" />
                 <div>
-                  <h2 className="text-2xl font-fantasy text-osrs-gold">{selectedItem.name}</h2>
+                  <h2 className="text-2xl font-fantasy font-semibold tracking-wide text-osrs-text">{selectedItem.name}</h2>
                   <div className="flex items-center gap-2 mt-1">
-                    <span className={`text-xs font-mono px-2 py-0.5 rounded border ${isAlch ? 'text-purple-300 border-purple-800' : 'text-green-500 border-green-900'}`}>
+                    <span className={`badge ${isAlch ? 'bg-osrs-magic/10 text-osrs-magic' : 'bg-osrs-gold/10 text-osrs-gold'}`}>
                       {isAlch ? 'High Alchemy Strategy' : 'Flipping Strategy'}
                     </span>
                     {selectedItem.trend && (
-                      <span className="text-[10px] font-mono flex items-center gap-1 text-gray-400 bg-black/30 px-2 py-0.5 rounded border border-gray-700">
+                      <span className="badge bg-white/5 text-gray-400">
                         {getTrendIcon(selectedItem.trend)} {selectedItem.trend} Trend
                       </span>
                     )}
                   </div>
                 </div>
               </div>
-              <button onClick={() => setSelectedItem(null)} className="text-gray-400 hover:text-white transition-colors">
+              <button onClick={() => setSelectedItem(null)} className="rounded-lg p-2 text-gray-400 hover:bg-white/5 hover:text-osrs-text transition-colors" aria-label="Close">
                 <X className="w-6 h-6" />
               </button>
             </div>
@@ -1000,23 +989,23 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
             <div className="p-6 overflow-y-auto custom-scrollbar">
               {/* Primary Stats Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-                <div className="bg-black/30 p-3 rounded border border-osrs-border/30 text-center">
-                  <span className="text-xs text-gray-400 block mb-1">Buy Price</span>
-                  <span className="text-lg font-mono text-white">{selectedItem.buy.toLocaleString()}</span>
+                <div className="card p-3 text-center">
+                  <span className="text-[10px] uppercase tracking-wider text-gray-500 block mb-1">Buy Price</span>
+                  <span className="text-lg font-mono text-osrs-text">{selectedItem.buy.toLocaleString()}</span>
                   {selectedItem.guidePrice && (
                     <div className="text-[10px] text-gray-500 mt-1 border-t border-gray-700 pt-1" title="Official GE Guide Price">
                       GE: {formatK(selectedItem.guidePrice)}
                     </div>
                   )}
                 </div>
-                <div className="bg-black/30 p-3 rounded border border-osrs-border/30 text-center">
-                  <span className="text-xs text-gray-400 block mb-1">{isAlch ? 'High Alch' : 'Sell Price'}</span>
-                  <span className="text-lg font-mono text-white">{selectedItem.sell.toLocaleString()}</span>
+                <div className="card p-3 text-center">
+                  <span className="text-[10px] uppercase tracking-wider text-gray-500 block mb-1">{isAlch ? 'High Alch' : 'Sell Price'}</span>
+                  <span className="text-lg font-mono text-osrs-text">{selectedItem.sell.toLocaleString()}</span>
                 </div>
-                <div className="bg-black/30 p-3 rounded border border-osrs-border/30 text-center relative overflow-hidden">
-                  <div className={`absolute top-0 left-0 w-1 h-full ${selectedItem.profit > 0 ? 'bg-green-500' : 'bg-red-500'}`}></div>
-                  <span className="text-xs text-gray-400 block mb-1">Margin</span>
-                  <span className={`text-lg font-mono font-bold ${selectedItem.profit > 0 ? 'text-green-400' : 'text-red-400'}`}>
+                <div className="card p-3 text-center relative overflow-hidden">
+                  <div className={`absolute top-0 left-0 w-1 h-full ${selectedItem.profit > 0 ? 'bg-osrs-green' : 'bg-osrs-red'}`}></div>
+                  <span className="text-[10px] uppercase tracking-wider text-gray-500 block mb-1">Margin</span>
+                  <span className={`text-lg font-mono font-bold ${selectedItem.profit > 0 ? 'text-osrs-green' : 'text-osrs-red'}`}>
                     {selectedItem.profit.toLocaleString()}
                   </span>
                   {selectedItem.hourlyProfit && (
@@ -1025,16 +1014,16 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="bg-black/30 p-3 rounded border border-osrs-border/30 text-center">
-                  <span className="text-xs text-gray-400 block mb-1">Limit (4h)</span>
+                <div className="card p-3 text-center">
+                  <span className="text-[10px] uppercase tracking-wider text-gray-500 block mb-1">Limit (4h)</span>
                   <span className="text-lg font-mono text-osrs-orange">
                     {selectedItem.limit === -1 ? 'Unlimited' : (selectedItem.limit > 0 ? selectedItem.limit.toLocaleString() : '?')}
                   </span>
                 </div>
-                <div className="bg-black/30 p-3 rounded border border-osrs-border/30 text-center col-span-2 sm:col-span-4">
+                <div className="card p-3 text-center col-span-2 sm:col-span-4">
                   <div className="flex justify-between items-center mb-2">
                     <span className="text-xs text-gray-400">24h Volume & Rates</span>
-                    <span className="text-lg font-mono text-blue-300">
+                    <span className="text-lg font-mono text-osrs-blue">
                       {selectedItem.volume ? selectedItem.volume.toLocaleString() : '?'}
                     </span>
                   </div>
@@ -1043,12 +1032,12 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                     <div className="grid grid-cols-2 gap-4 text-xs font-mono bg-black/20 p-2 rounded">
                       <div className="flex flex-col gap-1">
                         <span className="text-gray-500 uppercase text-[10px]">Buying Side</span>
-                        <span className="text-green-400" title="High Price Volume">Vol: {formatK(selectedItem.volumeHigh)}</span>
+                        <span className="text-osrs-green" title="High Price Volume">Vol: {formatK(selectedItem.volumeHigh)}</span>
                         {selectedItem.sellRate && <span className="text-gray-300">Est. Sell Rate: {Math.round(selectedItem.sellRate).toLocaleString()}/hr</span>}
                       </div>
                       <div className="flex flex-col gap-1 border-l border-gray-700 pl-4">
                         <span className="text-gray-500 uppercase text-[10px]">Selling Side</span>
-                        <span className="text-red-400" title="Low Price Volume">Vol: {formatK(selectedItem.volumeLow)}</span>
+                        <span className="text-osrs-red" title="Low Price Volume">Vol: {formatK(selectedItem.volumeLow)}</span>
                         {selectedItem.buyRate && <span className="text-gray-300">Est. Buy Rate: {Math.round(selectedItem.buyRate).toLocaleString()}/hr</span>}
                       </div>
                     </div>
@@ -1057,18 +1046,18 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
               </div>
 
               {/* Profit Breakdown */}
-              <div className="mb-6 bg-black/20 p-3 rounded border border-osrs-border/50 font-mono text-sm">
+              <div className="mb-6 card p-4 font-mono text-sm">
                 <div className="flex justify-between border-b border-gray-700 pb-2 mb-2">
                   <span className="text-gray-400 flex items-center gap-1"><Calculator className="w-3 h-3" /> Breakdown</span>
                   <span className="text-gray-400">Amount</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-300">{isAlch ? 'High Alch Value' : 'Sell Price'}</span>
-                  <span className="text-white">{selectedItem.sell.toLocaleString()}</span>
+                  <span className="text-osrs-text">{selectedItem.sell.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-400">- Buy Price</span>
-                  <span className="text-red-400">-{selectedItem.buy.toLocaleString()}</span>
+                  <span className="text-osrs-red">-{selectedItem.buy.toLocaleString()}</span>
                 </div>
                 {(() => {
                   const modalRawMargin = selectedItem.sell - selectedItem.buy;
@@ -1078,8 +1067,8 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                   if (modalHasImpliedCost) {
                     return (
                       <div className="flex justify-between">
-                        <span className="text-gray-400">- {isAlch ? 'Nature Rune Cost' : 'GE Tax (1%)'}</span>
-                        <span className="text-red-400">-{modalImpliedCost.toLocaleString()}</span>
+                        <span className="text-gray-400">- {isAlch ? 'Nature Rune Cost' : 'GE Tax (2%)'}</span>
+                        <span className="text-osrs-red">-{modalImpliedCost.toLocaleString()}</span>
                       </div>
                     );
                   }
@@ -1087,36 +1076,40 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                 })()}
                 <div className="flex justify-between border-t border-gray-700 pt-2 mt-2 font-bold">
                   <span className="text-osrs-gold">Net Profit</span>
-                  <span className={selectedItem.profit < 0 ? 'text-rose-500' : 'text-emerald-400'}>
+                  <span className={selectedItem.profit < 0 ? 'text-osrs-red' : 'text-osrs-green'}>
                     {selectedItem.profit < 0 ? '-' : ''}{Math.abs(selectedItem.profit).toLocaleString()} gp
                   </span>
                 </div>
               </div>
 
+              <div className="mb-6">
+                <YearOutlook history={data.parsedItems.find(i => i.id === selectedItem.id)?.history ?? selectedItem.history} loading={historyLoading} variant="full" />
+              </div>
+
               {/* Price History Chart */}
-              <div className="mb-6 bg-black/30 rounded border border-osrs-border p-4">
+              <div className="mb-6 card p-4">
                 <div className="flex flex-col lg:flex-row justify-between lg:items-center mb-4 gap-4">
-                  <h3 className="text-osrs-gold font-fantasy text-lg flex items-center gap-2">
+                  <h3 className="section-title flex items-center gap-2">
                     <LineChart className="w-5 h-5" /> Price & Volume History
                   </h3>
 
                   <div className="flex items-center gap-2 flex-wrap lg:flex-nowrap">
-                    <div className="flex flex-wrap gap-1 md:gap-2 bg-black/50 rounded p-1 border border-osrs-border/50">
+                    <div className="flex flex-wrap gap-0.5 bg-osrs-bg/70 rounded-lg p-1 border border-osrs-border">
                       {(['All', 'Year', 'Quarter', 'Month', 'Week', 'Day', '12h', '6h', '2h', '1h', '30m'] as const).map((range) => (
                         <button
                           key={range}
                           onClick={() => setTimeRange(range)}
-                          className={`px-3 py-1 text-[10px] font-bold rounded transition-colors ${timeRange === range ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
+                          className={`px-3 py-1 text-[10px] font-bold rounded transition-colors ${timeRange === range ? 'bg-osrs-gold/15 text-osrs-gold' : 'text-gray-500 hover:text-osrs-text'}`}
                         >
                           {range}
                         </button>
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-2 ml-auto lg:ml-0 bg-black/30 p-1 rounded border border-white/5">
+                    <div className="flex items-center gap-1 ml-auto lg:ml-0 bg-osrs-bg/70 p-1 rounded-lg border border-osrs-border">
                       <button
                         onClick={() => setShowMarkers(!showMarkers)}
-                        className={`p-1.5 rounded transition-colors ${showMarkers ? 'text-osrs-gold bg-black/50' : 'text-gray-400 hover:text-white hover:bg-black/50'}`}
+                        className={`p-1.5 rounded transition-colors ${showMarkers ? 'text-osrs-gold bg-black/50' : 'text-gray-400 hover:text-osrs-text hover:bg-black/50'}`}
                         title={showMarkers ? "Hide Markers" : "Show Markers"}
                       >
                         <CircleDot className="w-5 h-5" />
@@ -1144,11 +1137,11 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                         <ComposedChart data={chartData} syncId="priceVolumeSync" margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                           <defs>
                             <linearGradient id="colorHigh" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.1} />
-                              <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+                              <stop offset="5%" stopColor="#e8b642" stopOpacity={0.1} />
+                              <stop offset="95%" stopColor="#e8b642" stopOpacity={0} />
                             </linearGradient>
                           </defs>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#3e3529" vertical={false} opacity={0.5} />
+                          <CartesianGrid strokeDasharray="3 3" stroke="#3d3428" vertical={false} opacity={0.5} />
                           <XAxis
                             dataKey="timestamp"
                             type="number"
@@ -1158,7 +1151,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                           <YAxis
                             yAxisId="price"
                             domain={chartYDomain}
-                            stroke="#f59e0b"
+                            stroke="#e8b642"
                             fontSize={10}
                             tickFormatter={(val) => `${formatK(val)}`}
                             orientation="right"
@@ -1170,17 +1163,17 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                                 // Access the raw data object from the first payload item
                                 const data = payload[0].payload;
                                 return (
-                                  <div className="bg-osrs-bg border border-osrs-gold p-2 text-xs text-white shadow-xl">
+                                  <div className="bg-osrs-panel/95 border border-osrs-border-strong rounded-lg p-2.5 text-xs text-osrs-text shadow-2xl backdrop-blur">
                                     <p className="font-bold mb-1 border-b border-gray-700 pb-1">{new Date(Number(label) * 1000).toLocaleString()}</p>
 
                                     <div className="flex items-center gap-2 mb-1">
-                                      <div className="w-2 h-2 rounded-full bg-[#f59e0b]"></div>
+                                      <div className="w-2 h-2 rounded-full bg-[#e8b642]"></div>
                                       <span className="text-gray-300">Offer Price (High):</span>
                                       <span className="font-mono">{data.avgHighPrice?.toLocaleString()} GP</span>
                                     </div>
 
                                     <div className="flex items-center gap-2">
-                                      <div className="w-2 h-2 rounded-full bg-[#3b82f6]"></div>
+                                      <div className="w-2 h-2 rounded-full bg-[#60aaeb]"></div>
                                       <span className="text-gray-300">Request Price (Low):</span>
                                       <span className="font-mono">{data.avgLowPrice?.toLocaleString()} GP</span>
                                     </div>
@@ -1194,22 +1187,22 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                             yAxisId="price"
                             type="monotone"
                             dataKey="avgHighPrice"
-                            stroke="#f59e0b"
+                            stroke="#e8b642"
                             strokeWidth={3}
-                            dot={shouldRenderDots ? { r: 4, fill: '#f59e0b', strokeWidth: 0 } : false}
+                            dot={shouldRenderDots ? { r: 4, fill: '#e8b642', strokeWidth: 0 } : false}
                             connectNulls={true}
-                            activeDot={{ r: 6, fill: '#f59e0b', stroke: '#fff', strokeWidth: 2 }}
+                            activeDot={{ r: 6, fill: '#e8b642', stroke: '#fff', strokeWidth: 2 }}
                             isAnimationActive={false}
                           />
                           <Line
                             yAxisId="price"
                             type="monotone"
                             dataKey="avgLowPrice"
-                            stroke="#3b82f6"
+                            stroke="#60aaeb"
                             strokeWidth={3}
-                            dot={shouldRenderDots ? { r: 4, fill: '#3b82f6', strokeWidth: 0 } : false}
+                            dot={shouldRenderDots ? { r: 4, fill: '#60aaeb', strokeWidth: 0 } : false}
                             connectNulls={true}
-                            activeDot={{ r: 6, fill: '#3b82f6', stroke: '#fff', strokeWidth: 2 }}
+                            activeDot={{ r: 6, fill: '#60aaeb', stroke: '#fff', strokeWidth: 2 }}
                             isAnimationActive={false}
                           />
 
@@ -1218,7 +1211,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                             <ReferenceLine
                               yAxisId="price"
                               y={selectedItem.guidePrice}
-                              stroke="#6b7280"
+                              stroke="#8a7e69"
                               strokeDasharray="3 3"
                             />
                           )}
@@ -1226,10 +1219,10 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                       </ResponsiveContainer>
                     </div>
 
-                    <div className="h-40 w-full min-w-0 min-h-0 bg-osrs-bg">
+                    <div className="h-40 w-full min-w-0 min-h-0">
                       <ResponsiveContainer width="100%" height="100%" debounce={100}>
                         <ComposedChart data={chartData} syncId="priceVolumeSync" margin={{ top: 10, right: 10, left: 0, bottom: 20 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#3e3529" vertical={false} opacity={0.5} />
+                          <CartesianGrid strokeDasharray="3 3" stroke="#3d3428" vertical={false} opacity={0.5} />
                           <XAxis
                             dataKey="timestamp"
                             type="number"
@@ -1239,20 +1232,20 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                               if (timeRange === '2h' || timeRange === '6h' || timeRange === '12h' || timeRange === 'Day') return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                               return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
                             }}
-                            stroke="#6b7280"
+                            stroke="#8a7e69"
                             fontSize={10}
                           />
                           <YAxis
                             yAxisId="volume"
                             domain={[0, 'auto']}
                             orientation="right"
-                            stroke="#6b7280"
+                            stroke="#8a7e69"
                             fontSize={10}
                             tickFormatter={(val) => formatK(val)}
                             width={45}
                           />
                           <Tooltip
-                            contentStyle={{ backgroundColor: '#111', borderColor: '#d4af37', color: '#fff', fontSize: '12px' }}
+                            contentStyle={{ backgroundColor: '#1c1813', border: '1px solid #594b37', borderRadius: 8, color: '#eee5d2', fontSize: '12px' }}
                             labelFormatter={(unixTime) => new Date(unixTime * 1000).toLocaleString()}
                             formatter={(value: number, name: string) => {
                               if (name === 'highPriceVolume') return [value.toLocaleString(), 'Buy Volume'];
@@ -1260,41 +1253,41 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                               return [value, name];
                             }}
                           />
-                          <Bar yAxisId="volume" dataKey="highPriceVolume" name="Buy Volume" stackId="a" fill="#f59e0b" opacity={0.8} isAnimationActive={false} />
-                          <Bar yAxisId="volume" dataKey="lowPriceVolume" name="Sell Volume" stackId="a" fill="#3b82f6" opacity={0.8} isAnimationActive={false} />
+                          <Bar yAxisId="volume" dataKey="highPriceVolume" name="Buy Volume" stackId="a" fill="#e8b642" opacity={0.8} isAnimationActive={false} />
+                          <Bar yAxisId="volume" dataKey="lowPriceVolume" name="Sell Volume" stackId="a" fill="#60aaeb" opacity={0.8} isAnimationActive={false} />
                         </ComposedChart>
                       </ResponsiveContainer>
                     </div>
 
                     {/* Stats Summary Table */}
                     {chartStats ? (
-                      <div className="bg-black/40 border border-osrs-border/30 rounded-lg overflow-hidden shadow-inner">
+                      <div className="bg-osrs-bg/50 border border-osrs-border rounded-lg overflow-hidden">
                         <div className="grid grid-cols-3 text-center border-b border-osrs-border/30">
                           <div className="p-3 border-r border-osrs-border/30">
                             <span className="text-[10px] text-gray-500 uppercase block mb-1">Overall High</span>
-                            <span className="text-sm font-mono text-white">{chartStats.overallHigh.toLocaleString()}</span>
+                            <span className="text-sm font-mono text-osrs-text">{chartStats.overallHigh.toLocaleString()}</span>
                           </div>
                           <div className="p-3 border-r border-osrs-border/30">
                             <span className="text-[10px] text-gray-500 uppercase block mb-1">Buying High</span>
-                            <span className="text-sm font-mono text-white">{chartStats.buyingHigh.toLocaleString()}</span>
+                            <span className="text-sm font-mono text-osrs-text">{chartStats.buyingHigh.toLocaleString()}</span>
                           </div>
                           <div className="p-3">
                             <span className="text-[10px] text-gray-500 uppercase block mb-1">Selling High</span>
-                            <span className="text-sm font-mono text-white">{chartStats.sellingHigh.toLocaleString()}</span>
+                            <span className="text-sm font-mono text-osrs-text">{chartStats.sellingHigh.toLocaleString()}</span>
                           </div>
                         </div>
                         <div className="grid grid-cols-3 text-center">
                           <div className="p-3 border-r border-osrs-border/30">
                             <span className="text-[10px] text-gray-500 uppercase block mb-1">Overall Low</span>
-                            <span className="text-sm font-mono text-white font-bold text-osrs-orange">{chartStats.overallLow.toLocaleString()}</span>
+                            <span className="text-sm font-mono text-osrs-text font-bold text-osrs-orange">{chartStats.overallLow.toLocaleString()}</span>
                           </div>
                           <div className="p-3 border-r border-osrs-border/30">
                             <span className="text-[10px] text-gray-500 uppercase block mb-1">Buying Low</span>
-                            <span className="text-sm font-mono text-white font-bold text-osrs-orange">{chartStats.buyingLow.toLocaleString()}</span>
+                            <span className="text-sm font-mono text-osrs-text font-bold text-osrs-orange">{chartStats.buyingLow.toLocaleString()}</span>
                           </div>
                           <div className="p-3">
                             <span className="text-[10px] text-gray-500 uppercase block mb-1">Selling Low</span>
-                            <span className="text-sm font-mono text-white font-bold text-osrs-orange">{chartStats.sellingLow.toLocaleString()}</span>
+                            <span className="text-sm font-mono text-osrs-text font-bold text-osrs-orange">{chartStats.sellingLow.toLocaleString()}</span>
                           </div>
                         </div>
                       </div>
@@ -1311,10 +1304,10 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 
               {/* Description */}
               <div className="mb-6">
-                <h3 className="text-osrs-gold font-fantasy text-lg mb-2 flex items-center gap-2">
+                <h3 className="section-title mb-2 flex items-center gap-2">
                   <Info className="w-5 h-5" /> Analysis
                 </h3>
-                <div className="bg-black/20 p-4 rounded border border-osrs-border text-gray-300 leading-relaxed text-sm">
+                <div className="card p-4 text-gray-300 leading-relaxed text-sm">
                   {selectedItem.description ? (
                     <p>{selectedItem.description}</p>
                   ) : (
@@ -1324,13 +1317,13 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
               </div>
 
               {/* External Links */}
-              <h3 className="text-osrs-gold font-fantasy text-lg mb-3">External Tools</h3>
+              <h3 className="section-title mb-3">External Tools</h3>
               <div className="flex flex-wrap gap-3">
                 <a
                   href={`https://oldschool.runescape.wiki/w/${selectedItem.name.replace(/\s+/g, '_')}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-4 py-2 bg-[#2e1a14] hover:bg-[#3f241c] border border-[#5d3822] rounded text-[#d6bd96] font-bold transition-colors"
+                  className="btn-secondary"
                 >
                   <Globe className="w-4 h-4" /> OSRS Wiki
                 </a>
@@ -1338,7 +1331,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-osrs-border bg-black/40 text-xs text-gray-500 text-center">
+            <div className="px-4 py-3 border-t border-osrs-border bg-osrs-panel text-xs text-gray-500 text-center">
               Prices are estimates based on {timeframe === '5m' ? '5-minute' : '6-hour'} Wiki data intervals. Always verify before trading.
             </div>
           </div>
@@ -1347,15 +1340,15 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 
       {/* Expanded Chart Modal */}
       {isExpanded && selectedItem && createPortal(
-        <div className="fixed inset-0 flex items-center justify-center p-2 md:p-4 bg-black/95 backdrop-blur-md animate-in fade-in zoom-in duration-200" style={{ zIndex: 2100 }}>
-          <div className="bg-[#1e1e1e] border border-osrs-gold rounded-lg shadow-2xl w-full h-full max-w-[98vw] max-h-[95vh] flex flex-col overflow-hidden">
+        <div data-requires-landscape className="fixed inset-0 flex items-center justify-center p-2 md:p-4 bg-black/90 backdrop-blur-md animate-fade-in" style={{ zIndex: 2100 }}>
+          <div className="bg-osrs-bg border border-osrs-border-strong rounded-2xl shadow-2xl w-full h-full max-w-[98vw] max-h-[95vh] flex flex-col overflow-hidden">
             {/* Header - Two Tiered on Mobile */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between p-3 md:p-4 border-b border-osrs-border bg-osrs-border/30 shrink-0 gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between p-3 md:p-4 border-b border-osrs-border bg-osrs-panel shrink-0 gap-3">
               {/* Row 1/Left: Item Identity */}
               <div className="flex items-center justify-between lg:justify-start gap-2 md:gap-3 min-w-0">
                 <div className="flex items-center gap-2 md:gap-3 min-w-0">
                   <ItemIcon name={selectedItem.name} id={selectedItem.id} size="sm" />
-                  <h3 className="text-osrs-gold font-bold text-sm md:text-xl tracking-wide truncate">
+                  <h3 className="font-fantasy font-semibold text-osrs-text text-sm md:text-xl tracking-wide truncate">
                     {selectedItem.name}
                     <span className="text-gray-400 text-xs md:text-lg font-sans hidden md:inline ml-2 opacity-50">
                       | Price & Volume Analysis
@@ -1373,12 +1366,12 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 
               {/* Row 2/Right: Controls */}
               <div className="flex items-center justify-between lg:justify-end gap-2 md:gap-4 shrink-0">
-                <div className="flex flex-wrap gap-1 md:gap-2 bg-black/50 rounded p-1 border border-osrs-border/50">
+                <div className="flex flex-wrap gap-0.5 bg-osrs-bg/70 rounded-lg p-1 border border-osrs-border">
                   {(['All', 'Year', 'Quarter', 'Month', 'Week', 'Day', '12h', '6h', '2h', '1h', '30m'] as const).map((range) => (
                     <button
                       key={range}
                       onClick={() => setTimeRange(range)}
-                      className={`px-2 md:px-3 py-1 text-[10px] md:text-xs font-bold rounded transition-colors whitespace-nowrap ${timeRange === range ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
+                      className={`px-2 md:px-3 py-1 text-[10px] md:text-xs font-bold rounded transition-colors whitespace-nowrap ${timeRange === range ? 'bg-osrs-gold/15 text-osrs-gold' : 'text-gray-500 hover:text-osrs-text'}`}
                     >
                       {range}
                     </button>
@@ -1388,7 +1381,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                 <div className="flex items-center gap-1 md:gap-2 border-l border-white/10 pl-2 md:pl-4">
                   <button
                     onClick={() => setShowMarkers(!showMarkers)}
-                    className={`p-1.5 md:p-2 rounded-full transition-colors ${showMarkers ? 'text-osrs-gold bg-white/10' : 'text-gray-400 hover:text-white hover:bg-white/10'}`}
+                    className={`p-1.5 md:p-2 rounded-full transition-colors ${showMarkers ? 'text-osrs-gold bg-white/10' : 'text-gray-400 hover:text-osrs-text hover:bg-white/10'}`}
                     title="Toggle Data Points"
                   >
                     <CircleDot className="w-4 h-4 md:w-6 md:h-6" />
@@ -1396,7 +1389,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 
                   <button
                     onClick={() => setIsExpanded(false)}
-                    className="hidden lg:flex p-1.5 md:p-2 hover:bg-white/10 rounded-full transition-colors text-gray-400 hover:text-white"
+                    className="hidden lg:flex p-1.5 md:p-2 hover:bg-white/10 rounded-full transition-colors text-gray-400 hover:text-osrs-text"
                   >
                     <X className="w-5 h-5 md:w-8 md:h-8" />
                   </button>
@@ -1407,30 +1400,30 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
             {/* Content */}
             <div className="flex-1 p-3 md:p-6 flex flex-col gap-4 overflow-hidden bg-osrs-bg" onWheel={(e) => handleWheel(e, chartData.length)}>
               {loadingChart ? (
-                <div className="flex-1 flex flex-col items-center justify-center gap-4 text-osrs-gold bg-osrs-panel rounded border border-osrs-border/30">
+                <div className="flex-1 flex flex-col items-center justify-center gap-4 text-osrs-gold bg-osrs-panel rounded-xl border border-osrs-border">
                   <Loader2 className="w-12 h-12 animate-spin opacity-50" />
                   <p className="font-fantasy text-xl animate-pulse">Consulting the Grand Exchange Archives...</p>
                 </div>
               ) : chartData.length > 0 ? (
                 <>
                   {/* Top: Price Chart */}
-                  <div className="flex-[3] w-full min-h-[250px] min-w-0 min-h-0 bg-osrs-panel rounded border border-osrs-border/30 p-2 relative">
+                  <div className="flex-[3] w-full min-h-[250px] min-w-0 min-h-0 bg-osrs-panel rounded-xl border border-osrs-border p-2 relative">
                     <div className="absolute top-2 left-2 z-10 bg-black/60 px-2 py-0.5 rounded text-osrs-gold text-[10px] font-bold border border-osrs-gold/30">Price History</div>
                     <div className="w-full h-full min-w-0 min-h-0">
                       <ResponsiveContainer width="100%" height="100%" debounce={100}>
                         <ComposedChart data={chartData} syncId="expandedSync">
                           <defs>
                             <linearGradient id="colorHighExp" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.2} />
-                              <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+                              <stop offset="5%" stopColor="#e8b642" stopOpacity={0.2} />
+                              <stop offset="95%" stopColor="#e8b642" stopOpacity={0} />
                             </linearGradient>
                           </defs>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#3e3529" vertical={false} opacity={0.3} />
+                          <CartesianGrid strokeDasharray="3 3" stroke="#3d3428" vertical={false} opacity={0.3} />
                           <XAxis dataKey="timestamp" type="number" domain={['dataMin', 'dataMax']} hide />
                           <YAxis
                             yAxisId="price"
                             domain={chartYDomain}
-                            stroke="#f59e0b"
+                            stroke="#e8b642"
                             fontSize={10}
                             tickFormatter={(val) => `${formatK(val)}`}
                             orientation="right"
@@ -1442,15 +1435,15 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                               if (active && payload && payload.length) {
                                 const d = payload[0].payload;
                                 return (
-                                  <div className="bg-osrs-bg border border-osrs-gold p-2 text-[10px] md:text-sm text-white shadow-xl min-w-[150px]">
+                                  <div className="bg-osrs-panel/95 border border-osrs-border-strong rounded-lg p-2.5 text-[10px] md:text-sm text-osrs-text shadow-2xl backdrop-blur min-w-[150px]">
                                     <p className="font-bold mb-1 border-b border-gray-700 pb-1 text-osrs-gold">{new Date(Number(label) * 1000).toLocaleString()}</p>
                                     <div className="flex justify-between gap-4">
                                       <span className="text-gray-300">Offer:</span>
-                                      <span className="font-mono text-[#f59e0b]">{d.avgHighPrice?.toLocaleString()}</span>
+                                      <span className="font-mono text-[#e8b642]">{d.avgHighPrice?.toLocaleString()}</span>
                                     </div>
                                     <div className="flex justify-between gap-4">
                                       <span className="text-gray-300">Request:</span>
-                                      <span className="font-mono text-[#3b82f6]">{d.avgLowPrice?.toLocaleString()}</span>
+                                      <span className="font-mono text-[#60aaeb]">{d.avgLowPrice?.toLocaleString()}</span>
                                     </div>
                                   </div>
                                 );
@@ -1462,9 +1455,9 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                             yAxisId="price"
                             type="monotone"
                             dataKey="avgHighPrice"
-                            stroke="#f59e0b"
+                            stroke="#e8b642"
                             strokeWidth={2}
-                            dot={showMarkers ? { r: 3, fill: '#f59e0b' } : false}
+                            dot={showMarkers ? { r: 3, fill: '#e8b642' } : false}
                             connectNulls={true}
                             isAnimationActive={false}
                           />
@@ -1472,14 +1465,14 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                             yAxisId="price"
                             type="monotone"
                             dataKey="avgLowPrice"
-                            stroke="#3b82f6"
+                            stroke="#60aaeb"
                             strokeWidth={2}
-                            dot={showMarkers ? { r: 3, fill: '#3b82f6' } : false}
+                            dot={showMarkers ? { r: 3, fill: '#60aaeb' } : false}
                             connectNulls={true}
                             isAnimationActive={false}
                           />
                           {selectedItem.guidePrice && (
-                            <ReferenceLine yAxisId="price" y={selectedItem.guidePrice} stroke="#6b7280" strokeDasharray="3 3" />
+                            <ReferenceLine yAxisId="price" y={selectedItem.guidePrice} stroke="#8a7e69" strokeDasharray="3 3" />
                           )}
                         </ComposedChart>
                       </ResponsiveContainer>
@@ -1487,12 +1480,12 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                   </div>
 
                   {/* Bottom: Volume Chart */}
-                  <div className="flex-1 w-full min-h-[150px] min-w-0 min-h-0 bg-osrs-panel rounded border border-osrs-border/30 p-2 relative">
-                    <div className="absolute top-2 left-2 z-10 bg-black/60 px-2 py-0.5 rounded text-blue-400 text-[10px] font-bold border border-blue-400/30">Volume History</div>
+                  <div className="flex-1 w-full min-h-[150px] min-w-0 min-h-0 bg-osrs-panel rounded-xl border border-osrs-border p-2 relative">
+                    <div className="absolute top-2 left-2 z-10 bg-black/60 px-2 py-0.5 rounded text-osrs-blue text-[10px] font-bold border border-osrs-blue/30">Volume History</div>
                     <div className="w-full h-full min-w-0 min-h-0">
                       <ResponsiveContainer width="100%" height="100%" debounce={100}>
                         <ComposedChart data={chartData} syncId="expandedSync" margin={{ bottom: 20 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#3e3529" vertical={false} opacity={0.3} />
+                          <CartesianGrid strokeDasharray="3 3" stroke="#3d3428" vertical={false} opacity={0.3} />
                           <XAxis
                             dataKey="timestamp"
                             type="number"
@@ -1502,19 +1495,19 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                               if (timeRange === '2h' || timeRange === '6h' || timeRange === 'Day') return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                               return date.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
                             }}
-                            stroke="#6b7280"
+                            stroke="#8a7e69"
                             fontSize={9}
                           />
-                          <YAxis yAxisId="volume" domain={[0, 'auto']} orientation="right" stroke="#6b7280" fontSize={9} tickFormatter={formatK} width={45} />
-                          <Bar yAxisId="volume" dataKey="highPriceVolume" name="Buy" stackId="a" fill="#f59e0b" opacity={0.8} isAnimationActive={false} />
-                          <Bar yAxisId="volume" dataKey="lowPriceVolume" name="Sell" stackId="a" fill="#3b82f6" opacity={0.8} isAnimationActive={false} />
+                          <YAxis yAxisId="volume" domain={[0, 'auto']} orientation="right" stroke="#8a7e69" fontSize={9} tickFormatter={formatK} width={45} />
+                          <Bar yAxisId="volume" dataKey="highPriceVolume" name="Buy" stackId="a" fill="#e8b642" opacity={0.8} isAnimationActive={false} />
+                          <Bar yAxisId="volume" dataKey="lowPriceVolume" name="Sell" stackId="a" fill="#60aaeb" opacity={0.8} isAnimationActive={false} />
                         </ComposedChart>
                       </ResponsiveContainer>
                     </div>
                   </div>
                 </>
               ) : (
-                <div className="flex-1 flex flex-col items-center justify-center text-gray-500 italic bg-osrs-panel rounded border border-osrs-border/30">
+                <div className="flex-1 flex flex-col items-center justify-center text-gray-500 italic bg-osrs-panel rounded-xl border border-osrs-border">
                   No historical data available for this timeframe.
                 </div>
               )}
@@ -1523,22 +1516,15 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
         </div>
         , document.body)}
 
-      {/* Main Text Content */}
-      <div className={`bg-osrs-panel border border-osrs-border rounded-lg p-6 shadow-xl transition-opacity duration-300 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
-        <p className="text-gray-300 leading-relaxed italic">
-          {data.text}
-        </p>
-      </div>
-
       {/* Price Alert Modal */}
       {alertingItem && (
-        <div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="bg-osrs-panel border-2 border-osrs-gold rounded-lg w-full max-w-sm shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="bg-osrs-border p-4 flex justify-between items-center border-b border-osrs-gold/30">
-              <h3 className="text-osrs-gold font-bold text-xl flex items-center gap-2">
+        <div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="panel trim-gold w-full max-w-md max-h-[92vh] overflow-y-auto shadow-2xl animate-in">
+            <div className="bg-osrs-card px-5 py-4 flex justify-between items-center border-b border-osrs-border">
+              <h3 className="section-title flex items-center gap-2">
                 <Bell size={20} /> Set Price Alert
               </h3>
-              <button onClick={() => setAlertingItem(null)} className="text-gray-400 hover:text-white">
+              <button onClick={() => setAlertingItem(null)} className="rounded-lg p-1.5 text-gray-400 hover:bg-white/5 hover:text-osrs-text" aria-label="Close">
                 <X size={20} />
               </button>
             </div>
@@ -1547,7 +1533,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
               <div className="flex items-center gap-3">
                 <ItemIcon name={alertingItem.name} id={alertingItem.id} />
                 <div className="flex-1">
-                  <h2 className="text-lg font-bold text-osrs-gold leading-tight">{alertingItem.name}</h2>
+                  <h2 className="text-lg font-semibold text-osrs-text leading-tight">{alertingItem.name}</h2>
                   <div className="flex items-center gap-2 mt-0.5">
                     <p className="text-[10px] text-gray-500 uppercase font-bold tracking-widest">ID: {alertingItem.id}</p>
                     {alertingItem.volume < 1000 && (
@@ -1561,17 +1547,17 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs text-gray-400 uppercase font-bold tracking-wider">Alert when price is</label>
-                <div className="flex bg-black/40 p-1 rounded border border-white/10">
+                <label className="label !mb-0">Alert when price is</label>
+                <div className="flex gap-1 bg-osrs-bg/70 p-1 rounded-lg border border-osrs-border">
                   <button
                     onClick={() => setAlertCondition('above')}
-                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertCondition === 'above' ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
+                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertCondition === 'above' ? 'bg-osrs-raised text-osrs-gold shadow-[inset_0_0_0_1px_rgb(var(--c-gold)/0.35)]' : 'text-gray-500 hover:text-gray-200'}`}
                   >
                     Above or Equal
                   </button>
                   <button
                     onClick={() => setAlertCondition('below')}
-                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertCondition === 'below' ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
+                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertCondition === 'below' ? 'bg-osrs-raised text-osrs-gold shadow-[inset_0_0_0_1px_rgb(var(--c-gold)/0.35)]' : 'text-gray-500 hover:text-gray-200'}`}
                   >
                     Below or Equal
                   </button>
@@ -1579,14 +1565,14 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs text-gray-400 uppercase font-bold tracking-wider">On Price Type</label>
-                <div className="flex bg-black/40 p-1 rounded border border-white/10">
+                <label className="label !mb-0">On Price Type</label>
+                <div className="flex gap-1 bg-osrs-bg/70 p-1 rounded-lg border border-osrs-border">
                   <button
                     onClick={() => {
                       setAlertPriceType('buy');
                       setTargetAlertPrice(defaultAlertTarget(alertingItem.marketLow, alertCondition));
                     }}
-                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertPriceType === 'buy' ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
+                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertPriceType === 'buy' ? 'bg-osrs-raised text-osrs-gold shadow-[inset_0_0_0_1px_rgb(var(--c-gold)/0.35)]' : 'text-gray-500 hover:text-gray-200'}`}
                   >
                     Buy (Offer)
                   </button>
@@ -1595,7 +1581,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                       setAlertPriceType('sell');
                       setTargetAlertPrice(defaultAlertTarget(alertingItem.marketHigh, alertCondition));
                     }}
-                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertPriceType === 'sell' ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
+                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertPriceType === 'sell' ? 'bg-osrs-raised text-osrs-gold shadow-[inset_0_0_0_1px_rgb(var(--c-gold)/0.35)]' : 'text-gray-500 hover:text-gray-200'}`}
                   >
                     Sell (Request)
                   </button>
@@ -1603,23 +1589,23 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs text-gray-400 uppercase font-bold tracking-wider">Quick-Set Presets</label>
+                <label className="label !mb-0">Quick-Set Presets</label>
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     onClick={() => handleQuickPreset('break-even')}
-                    className="bg-osrs-panel border border-osrs-border/50 text-[10px] py-1.5 rounded hover:bg-osrs-gold hover:text-black hover:border-osrs-gold transition-all font-bold font-mono"
+                    className="chip justify-center !text-[11px] font-semibold"
                   >
                     BREAK-EVEN
                   </button>
                   <button
                     onClick={() => handleQuickPreset('roi-3')}
-                    className="bg-osrs-panel border border-osrs-border/50 text-[10px] py-1.5 rounded hover:bg-osrs-gold hover:text-black hover:border-osrs-gold transition-all font-bold font-mono"
+                    className="chip justify-center !text-[11px] font-semibold"
                   >
                     3% ROI
                   </button>
                   <button
                     onClick={() => handleQuickPreset('stop-loss')}
-                    className="bg-osrs-panel border border-osrs-border/50 text-[10px] py-1.5 rounded hover:bg-red-500 hover:text-white hover:border-red-500 transition-all font-bold font-mono"
+                    className="chip justify-center !text-[11px] font-semibold hover:!border-osrs-red/60 hover:!text-osrs-red"
                   >
                     STOP LOSS
                   </button>
@@ -1627,19 +1613,19 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs text-gray-400 uppercase font-bold tracking-wider">Alert Type / Category</label>
+                <label className="label !mb-0">Alert Type / Category</label>
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={alertType}
                     onChange={(e) => setAlertType(e.target.value as AlertType)}
-                    className="bg-black/50 border border-osrs-border rounded px-2 py-1.5 text-[11px] text-white outline-none focus:border-osrs-gold"
+                    className="input !px-2.5 !py-1.5 text-xs"
                   >
                     {Object.values(AlertType).map(v => <option key={v} value={v}>{v}</option>)}
                   </select>
                   <select
                     value={alertCategory}
                     onChange={(e) => setAlertCategory(e.target.value as AlertCategory)}
-                    className="bg-black/50 border border-osrs-border rounded px-2 py-1.5 text-[11px] text-white outline-none focus:border-osrs-gold"
+                    className="input !px-2.5 !py-1.5 text-xs"
                   >
                     {Object.values(AlertCategory).map(v => <option key={v} value={v}>{v}</option>)}
                   </select>
@@ -1652,7 +1638,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                   className="flex justify-between items-center cursor-pointer group"
                 >
                   <div className="flex items-center gap-2">
-                    <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${isLogBuy ? 'bg-osrs-gold border-osrs-gold' : 'border-osrs-border group-hover:border-osrs-gold/50'}`}>
+                    <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${isLogBuy ? 'bg-osrs-gold border-osrs-gold' : 'border-osrs-border-strong group-hover:border-osrs-gold/50'}`}>
                       {isLogBuy && <ShieldCheck size={12} className="text-black" />}
                     </div>
                     <span className="text-xs font-bold text-gray-300">Log this as a Buy (Active Flip)</span>
@@ -1662,21 +1648,21 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                 {isLogBuy && (
                   <div className="grid grid-cols-2 gap-3 animate-in slide-in-from-top-2 duration-200">
                     <div className="space-y-1">
-                      <label className="text-[10px] text-gray-500 uppercase font-bold">Purchase Price</label>
+                      <label className="label !mb-0 !text-[10px]">Purchase Price</label>
                       <input
                         type="number"
                         value={purchasePrice}
                         onChange={(e) => setPurchasePrice(Number(e.target.value))}
-                        className="w-full bg-black/50 border border-osrs-border rounded px-2 py-1.5 text-xs text-white outline-none focus:border-osrs-gold"
+                        className="input !px-2.5 !py-1.5 text-xs font-mono"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] text-gray-500 uppercase font-bold">Quantity</label>
+                      <label className="label !mb-0 !text-[10px]">Quantity</label>
                       <input
                         type="number"
                         value={quantity}
                         onChange={(e) => setQuantity(Number(e.target.value))}
-                        className="w-full bg-black/50 border border-osrs-border rounded px-2 py-1.5 text-xs text-white outline-none focus:border-osrs-gold"
+                        className="input !px-2.5 !py-1.5 text-xs font-mono"
                       />
                     </div>
                   </div>
@@ -1684,13 +1670,13 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs text-gray-400 uppercase font-bold tracking-wider">Target Price (GP)</label>
+                <label className="label !mb-0">Target Price (GP)</label>
                 <div className="relative">
                   <input
                     type="number"
                     value={targetAlertPrice}
                     onChange={(e) => setTargetAlertPrice(Number(e.target.value))}
-                    className="w-full bg-black/50 border border-osrs-border rounded px-4 py-2 text-white font-mono focus:border-osrs-gold outline-none"
+                    className="input font-mono"
                     placeholder="Enter price..."
                   />
                   <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-osrs-orange font-bold pointer-events-none">
@@ -1700,28 +1686,28 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                 <div className="flex gap-2">
                   <button
                     onClick={() => setTargetAlertPrice(prev => prev + 1000)}
-                    className="bg-black/40 border border-white/5 text-[10px] px-2 py-1 rounded hover:bg-white/10 transition-colors"
+                    className="chip !text-[11px] font-mono"
                   >+1k</button>
                   <button
                     onClick={() => setTargetAlertPrice(prev => prev + 10000)}
-                    className="bg-black/40 border border-white/5 text-[10px] px-2 py-1 rounded hover:bg-white/10 transition-colors"
+                    className="chip !text-[11px] font-mono"
                   >+10k</button>
                   <button
                     onClick={() => setTargetAlertPrice(prev => prev + 100000)}
-                    className="bg-black/40 border border-white/5 text-[10px] px-2 py-1 rounded hover:bg-white/10 transition-colors"
+                    className="chip !text-[11px] font-mono"
                   >+100k</button>
                   <button
                     onClick={() => setTargetAlertPrice(prev => Math.max(0, prev - 1000))}
-                    className="bg-black/40 border border-white/5 text-[10px] px-2 py-1 rounded hover:bg-white/10 transition-colors ml-auto"
+                    className="chip !text-[11px] font-mono ml-auto"
                   >-1k</button>
                 </div>
               </div>
             </div>
 
-            <div className="p-4 bg-osrs-border border-t border-osrs-gold/20 flex gap-3">
+            <div className="px-5 py-4 bg-osrs-card border-t border-osrs-border flex gap-3">
               <button
                 onClick={() => setAlertingItem(null)}
-                className="flex-1 py-2 rounded border border-white/10 text-gray-400 font-bold text-sm hover:bg-white/5 transition-colors"
+                className="btn-secondary flex-1"
               >
                 Cancel
               </button>
@@ -1742,7 +1728,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                   });
                   setAlertingItem(null);
                 }}
-                className="flex-1 py-2 rounded bg-osrs-gold text-black font-bold text-sm hover:brightness-110 shadow-lg transition-all"
+                className="btn-primary flex-1"
               >
                 Set Alert
               </button>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MembershipStatus, RiskLevel, FlipSettings, StrategyType } from '../types';
-import { Search, Loader2, RefreshCcw, TrendingUp, User, ListOrdered, X } from 'lucide-react';
+import { Search, Loader2, User, X, SlidersHorizontal } from 'lucide-react';
 import { fetchItemMapping } from '../services/market';
 
 interface FlipFormProps {
@@ -9,6 +9,21 @@ interface FlipFormProps {
   hideStrategySelector?: boolean;
   initialStrategy?: StrategyType;
 }
+
+const RISK_OPTIONS: Array<{ value: RiskLevel; label: string; hint: string; alchHint: string }> = [
+  { value: RiskLevel.LOW, label: 'Low', hint: 'High volume, steady margins', alchHint: 'Only high-volume items' },
+  { value: RiskLevel.MEDIUM, label: 'Medium', hint: 'Balanced volume and margin', alchHint: 'Balanced' },
+  { value: RiskLevel.HIGH, label: 'High', hint: 'Anything goes, incl. illiquid items', alchHint: 'Include low-volume items' },
+];
+
+const BUDGET_PRESETS = [1_000_000, 10_000_000, 100_000_000, 500_000_000, 1_000_000_000];
+
+const formatShort = (num: number) => {
+  if (num >= 1e9) return +(num / 1e9).toFixed(2) + 'B';
+  if (num >= 1e6) return +(num / 1e6).toFixed(1) + 'M';
+  if (num >= 1e3) return +(num / 1e3).toFixed(1) + 'K';
+  return num.toString();
+};
 
 const FlipForm: React.FC<FlipFormProps> = ({
   onSearch,
@@ -23,6 +38,9 @@ const FlipForm: React.FC<FlipFormProps> = ({
   const [itemName, setItemName] = useState<string>('');
   const [username, setUsername] = useState<string>('');
   const [resultCount, setResultCount] = useState<number>(100);
+  const [budgetError, setBudgetError] = useState<boolean>(false);
+
+  const isAlch = strategy === StrategyType.HIGH_ALCH;
 
   // Update strategy if prop changes
   useEffect(() => {
@@ -32,24 +50,18 @@ const FlipForm: React.FC<FlipFormProps> = ({
   // Autocomplete state
   const [itemSuggestions, setItemSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [highlighted, setHighlighted] = useState(-1);
   const [allItems, setAllItems] = useState<string[]>([]);
   const autocompleteRef = useRef<HTMLDivElement>(null);
 
   // Fetch item list on mount
   useEffect(() => {
-    const fetchItems = async () => {
-      try {
-        const data = await fetchItemMapping(); // Use service function
-        const names = data.map((item: any) => item.name).sort();
-        setAllItems(names);
-      } catch (error) {
-        console.error('Failed to fetch item list:', error);
-      }
-    };
-    fetchItems();
+    fetchItemMapping()
+      .then(data => setAllItems(data.map(item => item.name).sort()))
+      .catch(error => console.error('Failed to fetch item list:', error));
   }, []);
 
-  // Handle click outside to close suggestions
+  // Close suggestions on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (autocompleteRef.current && !autocompleteRef.current.contains(event.target as Node)) {
@@ -60,13 +72,13 @@ const FlipForm: React.FC<FlipFormProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Filter suggestions based on input
   const handleItemNameChange = (value: string) => {
     setItemName(value);
+    setHighlighted(-1);
     if (value.length > 0) {
       const filtered = allItems
         .filter(item => item.toLowerCase().includes(value.toLowerCase()))
-        .slice(0, 10);
+        .slice(0, 8);
       setItemSuggestions(filtered);
       setShowSuggestions(filtered.length > 0);
     } else {
@@ -79,276 +91,236 @@ const FlipForm: React.FC<FlipFormProps> = ({
     setShowSuggestions(false);
   };
 
-  const [budgetError, setBudgetError] = useState<boolean>(false);
+  const handleItemKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showSuggestions) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlighted(h => Math.min(h + 1, itemSuggestions.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlighted(h => Math.max(h - 1, 0));
+    } else if (e.key === 'Enter' && highlighted >= 0) {
+      e.preventDefault();
+      selectSuggestion(itemSuggestions[highlighted]);
+    } else if (e.key === 'Escape') {
+      setShowSuggestions(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-
     if (budget <= 0) {
       setBudgetError(true);
       return;
     }
-
     setBudgetError(false);
     onSearch({ budget, membership, risk, strategy, itemName, username, resultCount });
   };
 
-  const formatNumber = (num: number) => {
-    if (num >= 1000000000) return (num / 1000000000).toFixed(1) + 'B';
-    if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
-    if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
-    return num.toString();
-  };
+  const accentText = isAlch ? 'text-osrs-magic' : 'text-osrs-gold';
+  const activeRisk = RISK_OPTIONS.find(r => r.value === risk)!;
 
   return (
-    <div className="bg-osrs-panel border-2 border-osrs-border rounded-lg p-6 shadow-2xl max-w-6xl mx-auto mb-10 relative overflow-hidden">
-      {/* Decorative Corner stones */}
-      <div className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-osrs-gold"></div>
-      <div className="absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 border-osrs-gold"></div>
-      <div className="absolute bottom-0 left-0 w-4 h-4 border-b-2 border-l-2 border-osrs-gold"></div>
-      <div className="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-osrs-gold"></div>
+    <form onSubmit={handleSubmit} className="panel trim-gold mb-8 p-5 md:p-6 animate-fade-in-up">
+      <div className="mb-5 flex items-center gap-2">
+        <SlidersHorizontal className={`h-4 w-4 ${accentText}`} />
+        <h2 className="section-title">Configure scan</h2>
+      </div>
 
-      <h2 className="text-xl text-osrs-orange font-fantasy mb-6 border-b border-osrs-border pb-2">
-        Configure Strategy
-      </h2>
+      {/* Strategy Selection */}
+      {!hideStrategySelector && (
+        <div className="mb-5">
+          <span className="label">Strategy</span>
+          <div className="segmented">
+            <button type="button" className={strategy === StrategyType.FLIPPING ? 'is-active' : ''} onClick={() => setStrategy(StrategyType.FLIPPING)}>
+              Merch / Flip
+            </button>
+            <button type="button" className={isAlch ? 'is-active' : ''} onClick={() => setStrategy(StrategyType.HIGH_ALCH)}>
+              High Alchemy
+            </button>
+          </div>
+        </div>
+      )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-5 lg:grid-cols-12">
+        {/* Budget */}
+        <div className="lg:col-span-5">
+          <label className="label" htmlFor="budget">
+            Budget <span className="normal-case tracking-normal font-mono text-osrs-gold">{budget > 0 ? formatShort(budget) : ''}</span>
+          </label>
+          <div className="relative">
+            <input
+              id="budget"
+              type="number"
+              min="0"
+              step="1"
+              value={budget || ''}
+              onChange={(e) => {
+                setBudget(Number(e.target.value));
+                if (Number(e.target.value) > 0) setBudgetError(false);
+              }}
+              className={`input pr-12 font-mono ${budgetError ? '!border-osrs-red focus:!ring-osrs-red/20' : ''}`}
+              placeholder="e.g. 10000000"
+            />
+            <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-500">GP</span>
+          </div>
+          {budgetError && (
+            <p className="mt-1.5 text-xs font-medium text-osrs-red">Enter a budget above 0 to scan the market.</p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {BUDGET_PRESETS.map((amt) => (
+              <button type="button" key={amt} onClick={() => { setBudget(prev => prev + amt); setBudgetError(false); }} className="chip font-mono">
+                +{formatShort(amt)}
+              </button>
+            ))}
+            {budget > 0 && (
+              <button type="button" onClick={() => setBudget(0)} className="chip text-gray-500">
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
 
-        {/* Strategy Selection - Only show if not hidden */}
-        {!hideStrategySelector && (
-          <div>
-            <label className="block text-osrs-gold mb-2 font-bold">Strategy</label>
-            <div className="grid grid-cols-2 gap-4">
+        {/* Item search */}
+        <div className={isAlch ? 'lg:col-span-4' : 'lg:col-span-7'}>
+          <label className="label" htmlFor="item-search">
+            Specific item <span className="normal-case tracking-normal font-normal text-gray-600">optional</span>
+          </label>
+          <div className="relative" ref={autocompleteRef}>
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+            <input
+              id="item-search"
+              type="text"
+              value={itemName}
+              onChange={(e) => handleItemNameChange(e.target.value)}
+              onKeyDown={handleItemKeyDown}
+              onFocus={() => itemName.length > 0 && itemSuggestions.length > 0 && setShowSuggestions(true)}
+              className="input pl-10 pr-10"
+              placeholder="e.g. Abyssal whip"
+              autoComplete="off"
+              role="combobox"
+              aria-expanded={showSuggestions}
+            />
+            {itemName && (
               <button
                 type="button"
-                onClick={() => setStrategy(StrategyType.FLIPPING)}
-                className={`flex items-center justify-center gap-2 p-3 rounded border transition-all ${strategy === StrategyType.FLIPPING
-                  ? 'bg-osrs-gold text-black border-white shadow-[0_0_10px_rgba(212,175,55,0.3)]'
-                  : 'bg-black/30 text-gray-400 border-osrs-border hover:border-gray-500'
-                  }`}
+                aria-label="Clear item"
+                onClick={() => { setItemName(''); setShowSuggestions(false); }}
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-0.5 text-gray-500 hover:text-osrs-text"
               >
-                <TrendingUp className="w-4 h-4" />
-                <span className="font-bold">Merch / Flip</span>
+                <X className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => setStrategy(StrategyType.HIGH_ALCH)}
-                className={`flex items-center justify-center gap-2 p-3 rounded border transition-all ${strategy === StrategyType.HIGH_ALCH
-                  ? 'bg-purple-700 text-white border-white shadow-[0_0_10px_rgba(147,51,234,0.3)]'
-                  : 'bg-black/30 text-gray-400 border-osrs-border hover:border-gray-500'
-                  }`}
-              >
-                <RefreshCcw className="w-4 h-4" />
-                <span className="font-bold">High Alchemy</span>
-              </button>
+            )}
+
+            {showSuggestions && itemSuggestions.length > 0 && (
+              <ul className="absolute z-50 mt-1.5 max-h-64 w-full overflow-y-auto rounded-lg border border-osrs-border-strong bg-osrs-card py-1 shadow-2xl" role="listbox">
+                {itemSuggestions.map((suggestion, idx) => (
+                  <li
+                    key={suggestion}
+                    role="option"
+                    aria-selected={idx === highlighted}
+                    onMouseDown={(e) => { e.preventDefault(); selectSuggestion(suggestion); }}
+                    onMouseEnter={() => setHighlighted(idx)}
+                    className={`cursor-pointer px-4 py-2 text-sm transition-colors ${idx === highlighted ? 'bg-osrs-gold/15 text-osrs-gold' : 'text-gray-200'}`}
+                  >
+                    {suggestion}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <p className="mt-1.5 text-xs text-gray-600">Leave empty to scan every tradeable item.</p>
+        </div>
+
+        {/* Username (alchemy only, for XP estimates) */}
+        {isAlch && (
+          <div className="lg:col-span-3">
+            <label className="label" htmlFor="rsn">
+              RSN <span className="normal-case tracking-normal font-normal text-gray-600">for XP estimates</span>
+            </label>
+            <div className="relative">
+              <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+              <input
+                id="rsn"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="input pl-10"
+                placeholder="Username"
+              />
             </div>
           </div>
         )}
 
-        {/* Market inputs */}
-        <>
-            {/* Inputs Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-osrs-gold mb-2 font-bold">
-                  Specific Item <span className="text-gray-500 font-normal text-xs">(Optional)</span>
-                </label>
-                <div className="relative" ref={autocompleteRef}>
-                  <input
-                    type="text"
-                    value={itemName}
-                    onChange={(e) => handleItemNameChange(e.target.value)}
-                    onFocus={() => itemName.length > 0 && itemSuggestions.length > 0 && setShowSuggestions(true)}
-                    className="w-full bg-black/30 border border-osrs-border rounded px-4 py-3 text-white focus:outline-none focus:border-osrs-gold transition-colors pl-10 pr-10"
-                    placeholder="e.g. Abyssal whip"
-                    autoComplete="off"
-                  />
-                  <Search className="absolute left-3 top-3 text-gray-500 w-5 h-5" />
-                  {itemName && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setItemName('');
-                        setShowSuggestions(false);
-                      }}
-                      className="absolute right-3 top-3 text-gray-500 hover:text-white transition-colors"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  )}
+        {/* Membership */}
+        <div className="lg:col-span-3">
+          <span className="label">Membership</span>
+          <div className="segmented">
+            <button type="button" className={membership === MembershipStatus.F2P ? 'is-active' : ''} onClick={() => setMembership(MembershipStatus.F2P)}>
+              F2P
+            </button>
+            <button type="button" className={membership === MembershipStatus.P2P ? 'is-active' : ''} onClick={() => setMembership(MembershipStatus.P2P)}>
+              Members
+            </button>
+          </div>
+        </div>
 
-                  {/* Autocomplete dropdown */}
-                  {showSuggestions && itemSuggestions.length > 0 && (
-                    <div className="absolute z-50 w-full mt-1 bg-osrs-panel border border-osrs-gold rounded-lg shadow-2xl max-h-60 overflow-y-auto">
-                      {itemSuggestions.map((suggestion, idx) => (
-                        <div
-                          key={idx}
-                          onClick={() => selectSuggestion(suggestion)}
-                          className="px-4 py-2 text-white hover:bg-osrs-gold hover:text-black cursor-pointer transition-colors text-sm border-b border-osrs-border last:border-b-0"
-                        >
-                          {suggestion}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+        {/* Risk */}
+        <div className="lg:col-span-5">
+          <span className="label">{isAlch ? 'Volume preference' : 'Risk appetite'}</span>
+          <div className="segmented">
+            {RISK_OPTIONS.map(option => (
+              <button
+                type="button"
+                key={option.value}
+                className={risk === option.value ? 'is-active' : ''}
+                onClick={() => setRisk(option.value)}
+                title={isAlch ? option.alchHint : option.hint}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-gray-600">{isAlch ? activeRisk.alchHint : activeRisk.hint}</p>
+        </div>
 
-              {/* Username (Optional) - Only for High Alch or other modes needing XP calc */}
-              {strategy !== StrategyType.FLIPPING && (
-                <div>
-                  <label className="block text-osrs-gold mb-2 font-bold">
-                    OSRS Name <span className="text-gray-500 font-normal text-xs">(For XP Calc)</span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      className="w-full bg-black/30 border border-osrs-border rounded px-4 py-3 text-white focus:outline-none focus:border-osrs-gold transition-colors pl-10"
-                      placeholder="Username"
-                    />
-                    <User className="absolute left-3 top-3 text-gray-500 w-5 h-5" />
-                  </div>
-                </div>
-              )}
+        {/* Results count */}
+        <div className="lg:col-span-4">
+          <div className="mb-2 flex items-center justify-between">
+            <label className="label !mb-0" htmlFor="result-count">Results</label>
+            <span className="font-mono text-sm text-osrs-text">{resultCount}</span>
+          </div>
+          <input
+            id="result-count"
+            type="range"
+            min="3"
+            max="500"
+            step="1"
+            value={resultCount}
+            onChange={(e) => setResultCount(Number(e.target.value))}
+            className="w-full cursor-pointer"
+          />
+          <div className="mt-1 flex justify-between text-[10px] text-gray-600">
+            <span>3</span>
+            <span>500</span>
+          </div>
+        </div>
+      </div>
 
-              {/* Budget Input */}
-              <div>
-                <label className="block text-osrs-gold mb-2 font-bold">
-                  Budget (GP) <span className="text-gray-500 font-normal">({formatNumber(budget)})</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={budget}
-                    onChange={(e) => {
-                      setBudget(Number(e.target.value));
-                      if (Number(e.target.value) > 0) setBudgetError(false);
-                    }}
-                    className={`w-full bg-black/30 border rounded px-4 py-3 text-white focus:outline-none transition-colors ${budgetError ? 'border-red-500 focus:border-red-500' : 'border-osrs-border focus:border-osrs-gold'
-                      }`}
-                    placeholder="e.g. 1000000"
-                  />
-                  <div className="absolute right-3 top-3 text-osrs-gold font-fantasy text-sm">GP</div>
-                </div>
-                {budgetError && (
-                  <p className="text-red-500 text-xs mt-1 animate-pulse font-bold">
-                    Please enter a budget greater than 0 to continue.
-                  </p>
-                )}
-                <div className="flex gap-2 mt-2 flex-wrap">
-                  {[1000000, 10000000, 100000000, 500000000, 1000000000].map((amt) => (
-                    <button
-                      type="button"
-                      key={amt}
-                      onClick={() => setBudget(prev => prev + amt)}
-                      className="text-xs bg-osrs-border hover:bg-osrs-gold hover:text-black text-gray-300 px-3 py-1 rounded transition-colors"
-                    >
-                      +{formatNumber(amt)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Amount of Results Slider */}
-            <div>
-              <div className="flex justify-between mb-2">
-                <label className="text-osrs-gold font-bold flex items-center gap-2">
-                  <ListOrdered className="w-4 h-4" /> Results Amount
-                </label>
-                <span className="text-white font-mono bg-black/50 px-2 rounded border border-osrs-border">
-                  {resultCount} Items
-                </span>
-              </div>
-              <input
-                type="range"
-                min="3"
-                max="500"
-                step="1"
-                value={resultCount}
-                onChange={(e) => setResultCount(Number(e.target.value))}
-                className="w-full h-2 bg-black/50 rounded-lg appearance-none cursor-pointer accent-osrs-gold border border-osrs-border"
-              />
-              <div className="flex justify-between text-xs text-gray-500 mt-1">
-                <span>3</span>
-                <span>500</span>
-              </div>
-            </div>
-
-            {/* Membership Toggle & Risk */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <label className="block text-osrs-gold mb-2 font-bold">Membership Status</label>
-                <div className="flex bg-black/30 rounded p-1 border border-osrs-border">
-                  <button
-                    type="button"
-                    onClick={() => setMembership(MembershipStatus.F2P)}
-                    className={`flex-1 py-2 text-sm font-bold rounded transition-colors ${membership === MembershipStatus.F2P
-                      ? 'bg-osrs-border text-white'
-                      : 'text-gray-500 hover:text-gray-300'
-                      }`}
-                  >
-                    F2P
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMembership(MembershipStatus.P2P)}
-                    className={`flex-1 py-2 text-sm font-bold rounded transition-colors ${membership === MembershipStatus.P2P
-                      ? 'bg-osrs-gold text-black'
-                      : 'text-gray-500 hover:text-gray-300'
-                      }`}
-                  >
-                    Member
-                  </button>
-                </div>
-              </div>
-
-              {/* Risk Level */}
-              <div>
-                <label className="block text-osrs-gold mb-2 font-bold">
-                  {strategy === StrategyType.HIGH_ALCH ? 'Volume Preference' : 'Risk Appetite'}
-                </label>
-                <select
-                  value={risk}
-                  onChange={(e) => setRisk(e.target.value as RiskLevel)}
-                  className="w-full bg-black/30 border border-osrs-border rounded px-4 py-2.5 text-white focus:outline-none focus:border-osrs-gold"
-                >
-                  {Object.values(RiskLevel).map((level) => (
-                    <option key={level} value={level} className="bg-osrs-panel">
-                      {level}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-        </>
-
-        {/* Action Button */}
-        <button
-          type="submit"
-          disabled={isLoading}
-          className={`w-full py-4 mt-4 font-fantasy text-lg uppercase tracking-wider rounded border border-osrs-gold shadow-lg flex items-center justify-center gap-2 transition-all ${isLoading
-            ? 'bg-osrs-border cursor-not-allowed opacity-70'
-            : 'bg-gradient-to-b from-osrs-gold to-orange-600 text-black hover:brightness-110 active:scale-[0.98]'
-            }`}
-        >
-          {isLoading ? (
-            <>
-              <Loader2 className="animate-spin" /> Analyzing Market...
-            </>
-          ) : (
-            <>
-              <Search className="w-5 h-5" />
-              Analyze Market
-            </>
-          )}
-        </button>
-      </form>
-    </div>
+      <button
+        type="submit"
+        disabled={isLoading}
+        className={`mt-6 w-full py-3.5 text-base ${isAlch
+          ? 'btn text-white bg-gradient-to-b from-[#9a6ff0] to-[#6f45c9] shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_4px_14px_-4px_rgb(var(--c-magic)/0.6)] hover:brightness-110'
+          : 'btn-primary'}`}
+      >
+        {isLoading ? (
+          <><Loader2 className="h-5 w-5 animate-spin" /> Scanning the Grand Exchange…</>
+        ) : (
+          <><Search className="h-5 w-5" /> {isAlch ? 'Find alchables' : 'Analyze market'}</>
+        )}
+      </button>
+    </form>
   );
 };
 

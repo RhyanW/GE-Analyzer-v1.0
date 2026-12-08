@@ -2,73 +2,92 @@ import React, { useState, useEffect } from 'react';
 import { PlayerStats } from '../types';
 import { getPlayerStats } from '../services/osrs';
 import { achievementDiaries, checkSkillRequirements, RegionDiary } from '../utils/achievementDiaries';
-import { Search, Loader2, AlertTriangle, User, CheckCircle2, XCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Circle, UserSearch } from 'lucide-react';
+import PageHeader from '../components/PageHeader';
+import PlayerSearch from '../components/PlayerSearch';
+import { EmptyState, LoadingState, Notice } from '../components/ui';
+import { toolForPath } from '../config/tools';
 
-const DiaryTierCard: React.FC<{ tierReq: any, stats: any }> = ({ tierReq, stats }) => {
-    const { meets, missing } = checkSkillRequirements(stats, tierReq.skills);
-    const [isExpanded, setIsExpanded] = useState(!meets);
+// Tier colours follow the in-game diary: easy → elite
+const TIER_STYLES: Record<string, { text: string; dot: string }> = {
+    easy: { text: 'text-osrs-green', dot: 'bg-osrs-green' },
+    medium: { text: 'text-osrs-blue', dot: 'bg-osrs-blue' },
+    hard: { text: 'text-osrs-magic', dot: 'bg-osrs-magic' },
+    elite: { text: 'text-osrs-gold', dot: 'bg-osrs-gold' },
+};
 
-    const tierLower = tierReq.tier.toLowerCase();
-
-    // Specific tier styling
-    const tierBadgeColor = tierLower === 'easy' ? 'text-green-400'
-        : tierLower === 'medium' ? 'text-blue-400'
-            : tierLower === 'hard' ? 'text-purple-400'
-                : 'text-yellow-400';
-
-    const getTierBackground = () => {
-        switch (tierLower) {
-            case 'easy': return 'bg-green-900/40 border-green-700/60 text-green-400';
-            case 'medium': return 'bg-blue-900/40 border-blue-700/60 text-blue-400';
-            case 'hard': return 'bg-purple-900/40 border-purple-700/60 text-purple-400';
-            case 'elite': return 'bg-yellow-900/40 border-yellow-700/60 text-yellow-500';
-            default: return 'bg-green-900/30 border-green-700/50 text-green-400';
-        }
-    };
-
-    const colorClass = getTierBackground();
+const DiaryTierRow: React.FC<{ tierReq: any; stats: any }> = ({ tierReq, stats }) => {
+    const { meets } = checkSkillRequirements(stats, tierReq.skills);
+    const [isExpanded, setIsExpanded] = useState(false);
+    const style = TIER_STYLES[tierReq.tier.toLowerCase()] ?? TIER_STYLES.easy;
+    const skills = Object.entries(tierReq.skills) as Array<[string, number]>;
+    const missingCount = skills.filter(([skill, lvl]) => (stats[skill]?.level || 1) < lvl).length;
 
     return (
-        <div className={`border rounded-md p-3 transition-colors ${colorClass}`}>
-            <div
-                className="flex justify-between items-center cursor-pointer select-none"
+        <div className="rounded-lg border border-osrs-border bg-osrs-bg/40">
+            <button
+                type="button"
                 onClick={() => setIsExpanded(!isExpanded)}
+                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left"
+                aria-expanded={isExpanded}
             >
-                <div className="flex items-center gap-2">
-                    <span className={`text-base font-bold uppercase tracking-wider ${tierBadgeColor}`}>
-                        {tierReq.tier}
-                    </span>
-                    {meets ? <CheckCircle2 className="w-5 h-5 flex-shrink-0" /> : <XCircle className="w-5 h-5 flex-shrink-0" />}
-                </div>
-                <div className="opacity-70 hover:opacity-100 transition-opacity">
-                    {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </div>
-            </div>
+                <span className="flex items-center gap-2.5">
+                    <span className={`h-2 w-2 rounded-full ${style.dot}`} />
+                    <span className={`text-sm font-semibold ${style.text}`}>{tierReq.tier}</span>
+                </span>
+                <span className="flex items-center gap-2 text-xs">
+                    {meets ? (
+                        <span className="flex items-center gap-1 font-medium text-osrs-green"><CheckCircle2 className="h-4 w-4" /> Ready</span>
+                    ) : (
+                        <span className="text-gray-500">{missingCount} skill{missingCount === 1 ? '' : 's'} short</span>
+                    )}
+                    <ChevronDown className={`h-4 w-4 text-gray-500 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                </span>
+            </button>
 
             {isExpanded && (
-                <div className="mt-3 text-sm border-t border-black/20 pt-2 animate-fade-in">
-                    {meets && <div className="text-green-300/80 italic mb-2 text-xs">Requirements met!</div>}
-                    {!meets && <div className="text-red-300/80 italic mb-2 text-xs">Missing Requirements</div>}
-                    <div className="grid grid-cols-2 gap-1.5 mt-1">
-                        {Object.entries(tierReq.skills).map(([skill, reqLvl]) => {
-                            const reqLevelNum = reqLvl as number;
-                            const playerLvl = stats[skill]?.level || 1;
-                            const skillMet = playerLvl >= reqLevelNum;
-
-                            return (
-                                <div key={skill} className={`text-xs bg-black/40 px-2 py-1.5 rounded flex justify-between items-center gap-2 border ${skillMet ? 'text-green-300 border-green-900/50' : 'text-red-300 border-red-900/50'}`}>
-                                    <span className="capitalize font-semibold truncate">{skill}</span>
-                                    <div className="flex items-center gap-1">
-                                        <span className={skillMet ? 'text-green-400 font-mono' : 'text-red-400 font-mono'}>{playerLvl}</span>
-                                        <span className="text-gray-500 text-[10px]">/</span>
-                                        <span className="text-green-400 font-mono">{reqLevelNum}</span>
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
+                <div className="grid grid-cols-2 gap-1.5 border-t border-osrs-border px-3 py-3 animate-fade-in">
+                    {skills.length === 0 && <p className="col-span-2 text-xs text-gray-500">No skill requirements.</p>}
+                    {skills.map(([skill, reqLevel]) => {
+                        const playerLvl = stats[skill]?.level || 1;
+                        const met = playerLvl >= reqLevel;
+                        return (
+                            <div key={skill} className={`flex items-center justify-between rounded-md px-2 py-1.5 text-xs ${met ? 'bg-osrs-green/5' : 'bg-osrs-red/10'}`}>
+                                <span className="truncate capitalize text-gray-300">{skill}</span>
+                                <span className="font-mono">
+                                    <span className={met ? 'text-osrs-green' : 'text-osrs-red'}>{playerLvl}</span>
+                                    <span className="text-gray-600"> / {reqLevel}</span>
+                                </span>
+                            </div>
+                        );
+                    })}
                 </div>
             )}
+        </div>
+    );
+};
+
+const RegionCard: React.FC<{ diary: RegionDiary; stats: any }> = ({ diary, stats }) => {
+    const met = diary.tiers.filter(t => checkSkillRequirements(stats, t.skills).meets).length;
+    const pct = (met / diary.tiers.length) * 100;
+    const complete = met === diary.tiers.length;
+
+    return (
+        <div className={`panel flex flex-col overflow-hidden ${complete ? 'border-osrs-gold/40' : ''}`}>
+            <div className="border-b border-osrs-border px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-fantasy text-lg font-semibold tracking-wide text-osrs-text">{diary.region}</h3>
+                    <span className={`font-mono text-xs ${complete ? 'text-osrs-gold' : 'text-gray-500'}`}>{met}/{diary.tiers.length}</span>
+                </div>
+                <div className="mt-2 h-1 overflow-hidden rounded-full bg-osrs-bg">
+                    <div className="h-full rounded-full bg-gradient-to-r from-osrs-gold to-osrs-gold-light transition-all duration-700" style={{ width: `${pct}%` }} />
+                </div>
+            </div>
+            <div className="flex flex-1 flex-col gap-2 p-3">
+                {diary.tiers.map(tierReq => (
+                    <DiaryTierRow key={tierReq.tier} tierReq={tierReq} stats={stats} />
+                ))}
+            </div>
         </div>
     );
 };
@@ -97,7 +116,7 @@ const AchievementDiariesPage: React.FC = () => {
 
         try {
             const data = await getPlayerStats(userToFetch);
-            setStats(data as any); // Types match structurally
+            setStats(data);
             setPrevUsername(userToFetch);
             localStorage.setItem('osrs_username', userToFetch);
         } catch (err: any) {
@@ -108,84 +127,55 @@ const AchievementDiariesPage: React.FC = () => {
         }
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        handleFetchStats(username);
-    };
+    const totals = stats
+        ? achievementDiaries.reduce(
+            (acc, d) => {
+                d.tiers.forEach(t => { acc.total++; if (checkSkillRequirements(stats, t.skills).meets) acc.met++; });
+                return acc;
+            },
+            { met: 0, total: 0 }
+        )
+        : null;
 
     return (
-        <div className="animate-fade-in w-full max-w-7xl mx-auto">
-            <div className="mb-6 text-center">
-                <h2 className="text-3xl font-fantasy text-osrs-gold mb-2">Achievement Diaries</h2>
-                <p className="text-gray-400 text-sm">Check your skill eligibility for all OSRS Achievement Diaries.</p>
-            </div>
+        <div>
+            <PageHeader tool={toolForPath('/diaries')!} />
 
-            {/* Search Bar */}
-            <div className={`max - w - md mx - auto mb - 8 transition - all duration - 500 ${stats ? 'opacity-100' : 'scale-105'} `}>
-                <form onSubmit={handleSubmit} className="relative group">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <User className={`w - 5 h - 5 ${loading ? 'text-osrs-gold animate-pulse' : 'text-gray-500'} `} />
-                    </div>
-                    <input
-                        type="text"
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Enter OSRS Username..."
-                        className="w-full bg-black/40 border-2 border-osrs-border rounded-lg py-3 pl-10 pr-12 text-white placeholder-gray-500 focus:outline-none focus:border-osrs-gold focus:ring-1 focus:ring-osrs-gold transition-all"
-                        disabled={loading}
-                    />
-                    <button
-                        type="submit"
-                        disabled={loading || !username.trim()}
-                        className="absolute inset-y-0 right-0 px-4 text-gray-400 hover:text-osrs-gold disabled:opacity-50 disabled:cursor-not-allowed transition-colors rounded-r-lg"
-                    >
-                        {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Search className="w-5 h-5" />}
-                    </button>
-                </form>
-            </div>
+            <PlayerSearch username={username} onChange={setUsername} onSubmit={handleFetchStats} loading={loading} />
 
-            {error && (
-                <div className="max-w-md mx-auto mb-8 bg-red-900/30 border border-red-500 text-red-200 p-4 rounded-lg flex items-center gap-3 animate-slide-up">
-                    <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-                    <div>
-                        <p className="font-bold text-sm">Error Fetching Stats</p>
-                        <p className="text-xs opacity-80">{error}</p>
-                    </div>
-                </div>
-            )}
+            {error && <Notice tone="error" title="Couldn't load stats" className="mb-8">{error}</Notice>}
 
             {loading && !stats && (
-                <div className="text-center py-20 animate-pulse">
-                    <Loader2 className="w-12 h-12 text-osrs-gold mx-auto mb-4 animate-spin" />
-                    <p className="text-gray-400">Consulting the Highscores...</p>
-                </div>
+                <LoadingState title="Consulting the hiscores" subtitle="Checking your levels against every diary" accent="text-osrs-green" />
             )}
 
             {!loading && !stats && !error && (
-                <div className="text-center py-12 text-gray-500 italic max-w-lg mx-auto border border-dashed border-gray-700 rounded-lg bg-black/20">
-                    <p>Enter a username to check your diary eligibility.</p>
-                </div>
+                <EmptyState icon={UserSearch} title="Check your diary progress">
+                    Enter a username to see which diary tiers your skills already qualify for.
+                </EmptyState>
             )}
 
-            {stats && prevUsername && (
-                <div className="animate-slide-up pb-12">
-                    <div className="text-center mb-8">
-                        <h3 className="text-xl text-white font-bold">Showing eligibility for: <span className="text-osrs-gold">{prevUsername}</span></h3>
-                        <p className="text-gray-400 text-sm mt-1">Based on highest skill requirements per tier.</p>
+            {stats && prevUsername && totals && (
+                <div className="animate-fade-in-up">
+                    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                        <div>
+                            <p className="text-sm text-gray-400">Skill requirements for</p>
+                            <p className="font-fantasy text-2xl font-semibold tracking-wide text-osrs-gold">{prevUsername}</p>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs text-gray-500">
+                            <span><span className="font-mono text-lg font-semibold text-osrs-text">{totals.met}</span> / {totals.total} tiers ready</span>
+                            <span className="hidden items-center gap-3 sm:flex">
+                                {Object.entries(TIER_STYLES).map(([tier, s]) => (
+                                    <span key={tier} className="flex items-center gap-1 capitalize"><Circle className={`h-2 w-2 fill-current ${s.text}`} />{tier}</span>
+                                ))}
+                            </span>
+                        </div>
                     </div>
+                    <p className="mb-4 text-xs text-gray-500">Only skill levels are checked. Quest and other requirements aren't included.</p>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                         {achievementDiaries.map((diary: RegionDiary) => (
-                            <div key={diary.region} className="bg-osrs-panel border border-osrs-border rounded-lg overflow-hidden flex flex-col shadow-lg shadow-black/50">
-                                <div className="bg-black/60 px-4 py-3 border-b border-osrs-border flex items-center justify-between">
-                                    <h4 className="font-bold text-white text-lg">{diary.region}</h4>
-                                </div>
-                                <div className="p-4 flex flex-col gap-3 flex-grow bg-black/20">
-                                    {diary.tiers.map(tierReq => (
-                                        <DiaryTierCard key={tierReq.tier} tierReq={tierReq} stats={stats} />
-                                    ))}
-                                </div>
-                            </div>
+                            <RegionCard key={diary.region} diary={diary} stats={stats} />
                         ))}
                     </div>
                 </div>

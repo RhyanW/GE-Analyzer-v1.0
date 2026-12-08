@@ -4,7 +4,6 @@ import { PlayerStats, SkillData } from '../types';
 import { Trophy, Clock, Star, X, ExternalLink, Calculator, Lock, Calendar, ChevronRight, Settings, Search, ChevronDown } from 'lucide-react';
 import { getNextLevelXp, getXpForLevel, XP_RATES } from '../services/osrs';
 import { SKILL_ACTIONS, SKILL_UNLOCKS, SKILL_PRESETS, WEAPON_DATA, getCombatLevel, UnlockCategory, POPULAR_GOALS, Goal } from '../services/skillData';
-import OrientationNotice from './OrientationNotice';
 
 interface PlayerStatsDisplayProps {
     stats: PlayerStats;
@@ -137,29 +136,15 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
 
     const formatXp = (xp: number) => {
         if (xp >= 10000000) return (xp / 1000000).toFixed(1) + 'M';
+        if (xp >= 1000000) return (xp / 1000000).toFixed(2) + 'M';
         if (xp >= 10000) return (xp / 1000).toFixed(1) + 'k';
         return xp.toLocaleString();
     };
 
-    const getProgressColor = (percent: number) => {
-        const hue = (percent / 100) * 120;
-        return `hsl(${hue}, 100%, 40%)`;
-    };
-
-    const getProgressStyle = (percent: number) => {
-        return {
-            width: `${percent}%`,
-            backgroundColor: getProgressColor(percent)
-        };
-    };
-
-    // Mock Heatmap Data Generator
-    const generateHeatmapData = () => {
-        return Array.from({ length: 30 }, (_, i) => ({
-            day: i,
-            intensity: Math.random() > 0.3 ? Math.floor(Math.random() * 4) + 1 : 0
-        }));
-    };
+    const getProgressStyle = (percent: number) => ({
+        width: `${percent}%`,
+        background: 'linear-gradient(90deg, rgb(var(--c-orange)), rgb(var(--c-gold)))',
+    });
 
     const getTargetXp = (level: number) => {
         if (level > 126) return 200000000; // Cap at 200m
@@ -179,187 +164,142 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
     const showCombatSettings = selectedSkill && COMBAT_SKILLS.includes(selectedSkill) &&
         !(selectedSkill === 'magic' && NON_COMBAT_MAGIC_METHODS.includes(methodSearch));
 
+    const overallXp = (stats as any).overall?.xp as number | undefined;
+    const maxedCount = SKILL_NAMES.filter(s => (activeStats[s] as SkillData)?.level >= 99).length;
+
     return (
-        <div className="flex flex-col gap-4">
-            {/* Control Bar & Tabs */}
-            <div className="flex flex-col md:flex-row gap-4 justify-between items-center bg-osrs-panel border border-osrs-border p-3 rounded-lg shadow-sm">
-                <div className="flex items-center justify-between w-full md:w-auto md:justify-start gap-6">
-                    <div className="flex bg-black/40 p-1 rounded-lg border border-white/10 shrink-0">
-                        <button
-                            onClick={() => setActiveTab('skills')}
-                            className={`px-4 py-1.5 rounded-md text-sm font-bold transition-all ${activeTab === 'skills' ? 'bg-osrs-gold text-black shadow-lg' : 'text-gray-400 hover:text-white'}`}
-                        >
-                            Skills
-                        </button>
-                        <button
-                            onClick={() => setActiveTab('goals')}
-                            className={`px-4 py-1.5 rounded-md text-sm font-bold transition-all ${activeTab === 'goals' ? 'bg-osrs-gold text-black shadow-lg' : 'text-gray-400 hover:text-white'}`}
-                        >
-                            Goals
-                        </button>
-                    </div>
-
-                    <div className="flex items-center gap-4 text-sm md:text-base font-bold">
-                        <div className="flex items-center gap-2">
-                            <span className="text-osrs-orange">Cmb:</span>
-                            <span className={`${isSimMode && combatLevel !== originalCombatLevel ? 'text-green-400' : 'text-white'}`}>
-                                {combatLevel}
-                                {isSimMode && combatLevel !== originalCombatLevel && (
-                                    <span className="text-[10px] text-gray-400 ml-1">({originalCombatLevel})</span>
-                                )}
-                            </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 border-l border-white/10 pl-4">
-                            <span className="text-osrs-gold">Total:</span>
-                            <span className={`${isSimMode && totalLevel !== originalTotalLevel ? 'text-green-400' : 'text-white'}`}>
-                                {totalLevel.toLocaleString()}
-                                {isSimMode && totalLevel !== originalTotalLevel && (
-                                    <span className="text-[10px] text-gray-400 ml-1">({originalTotalLevel})</span>
-                                )}
-                            </span>
-                        </div>
-                    </div>
+        <div className="flex flex-col gap-5">
+            {/* Player summary */}
+            <div className="panel trim-gold flex flex-col gap-5 p-5 md:flex-row md:items-center md:justify-between">
+                <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.15em] text-gray-500">Player</p>
+                    <h2 className="font-fantasy text-3xl font-semibold tracking-wide text-osrs-text">{username}</h2>
                 </div>
-
-                <button
-                    onClick={() => setIsSimMode(!isSimMode)}
-                    className={`
-                        w-full md:w-auto flex items-center justify-center gap-2 px-3 py-1.5 rounded border text-sm font-bold transition-all
-                        ${isSimMode
-                            ? 'bg-red-900/50 border-red-500 text-red-200 hover:bg-red-900/70'
-                            : 'bg-blue-900/30 border-blue-500/50 text-blue-200 hover:bg-blue-900/50'}
-                    `}
-                >
-                    <Calculator size={16} />
-                    {isSimMode ? 'Exit Simulation' : 'Simulation Mode'}
-                </button>
+                <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
+                    {[
+                        { label: 'Combat', value: combatLevel, original: originalCombatLevel, cls: 'text-osrs-orange' },
+                        { label: 'Total level', value: totalLevel, original: originalTotalLevel, cls: 'text-osrs-gold' },
+                        { label: 'Total XP', value: overallXp ? formatXp(overallXp) : '–', cls: 'text-osrs-text' },
+                        { label: 'Level 99s', value: maxedCount, cls: 'text-osrs-green' },
+                    ].map(stat => {
+                        const changed = isSimMode && stat.original !== undefined && stat.value !== stat.original;
+                        return (
+                            <div key={stat.label}>
+                                <dt className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{stat.label}</dt>
+                                <dd className={`font-mono text-2xl font-semibold ${changed ? 'text-osrs-blue' : stat.cls}`}>
+                                    {typeof stat.value === 'number' ? stat.value.toLocaleString() : stat.value}
+                                    {changed && <span className="ml-1.5 text-xs font-normal text-gray-500">was {stat.original}</span>}
+                                </dd>
+                            </div>
+                        );
+                    })}
+                </dl>
             </div>
 
+            {/* Tabs & simulation */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="segmented sm:w-64">
+                    <button onClick={() => setActiveTab('skills')} className={activeTab === 'skills' ? 'is-active' : ''}>Skills</button>
+                    <button onClick={() => setActiveTab('goals')} className={activeTab === 'goals' ? 'is-active' : ''}>Goals</button>
+                </div>
+                <button
+                    onClick={() => setIsSimMode(!isSimMode)}
+                    className={isSimMode ? 'btn border border-osrs-blue/60 bg-osrs-blue/15 text-osrs-blue hover:bg-osrs-blue/25' : 'btn-secondary'}
+                    title="Try out combat level changes"
+                >
+                    <Calculator className="h-4 w-4" />
+                    {isSimMode ? 'Exit simulation' : 'Simulate combat levels'}
+                </button>
+            </div>
+            {isSimMode && (
+                <p className="-mt-2 text-xs text-osrs-blue">Use + and − on the combat skills to see how your combat level changes.</p>
+            )}
+
             {activeTab === 'skills' ? (
-                <div className="grid grid-cols-3 gap-2 md:gap-3">
+                <div className="grid grid-cols-3 gap-2 md:gap-3 animate-fade-in">
                     {SKILL_NAMES.map((skillKey) => {
                         const data = activeStats[skillKey] as SkillData;
                         const progress = calculateProgress(data.level, data.xp);
                         const isCombat = COMBAT_SKILLS.includes(skillKey as string);
+                        const isMax = data.level >= 99;
+                        const simChanged = isSimMode && data.level !== (stats[skillKey] as SkillData).level;
 
                         return (
-                            <div
+                            <button
+                                type="button"
                                 key={skillKey}
                                 onClick={() => setSelectedSkill(skillKey)}
-                                className={`
-                                relative cursor-pointer group bg-osrs-panel border border-osrs-border rounded transition-all hover:bg-[#383025] hover:border-osrs-gold overflow-hidden shadow-sm
-                                aspect-square md:aspect-auto md:p-3
-                                ${isSimMode && isCombat ? 'ring-1 ring-blue-500/50' : ''}
-                            `}
+                                title={skillKey.charAt(0).toUpperCase() + skillKey.slice(1)}
+                                aria-label={`${skillKey} level ${data.level}`}
+                                className={`card group relative overflow-hidden p-2.5 text-left transition-all hover:-translate-y-0.5 hover:border-osrs-gold/50 md:p-3.5
+                                    ${isMax ? 'border-osrs-gold/30 bg-gradient-to-br from-osrs-gold/[0.07] to-transparent' : ''}
+                                    ${isSimMode && isCombat ? 'ring-1 ring-osrs-blue/40' : ''}`}
                             >
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-60 pointer-events-none md:hidden" />
-                                <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-
-                                {/* MOBILE LAYOUT (Square, Centered) */}
-                                <div className="flex flex-col items-center justify-center h-full w-full md:hidden p-1">
-                                    {/* Level (Top Right) */}
-                                    <div className={`absolute top-1 right-1.5 font-bold ${data.level === 99 ? 'text-osrs-gold' : 'text-white'} text-sm`}>
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex min-w-0 items-center gap-2">
+                                        <img
+                                            src={getSkillIconUrl(skillKey)}
+                                            alt=""
+                                            className="h-6 w-6 shrink-0 object-contain"
+                                            onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }}
+                                        />
+                                        <span className="hidden truncate text-sm font-medium capitalize text-gray-300 sm:inline">{skillKey}</span>
+                                    </div>
+                                    <span className={`font-mono text-lg font-semibold leading-none md:text-xl ${simChanged ? 'text-osrs-blue' : isMax ? 'text-osrs-gold' : 'text-osrs-text'}`}>
                                         {data.level}
-                                    </div>
-                                    {/* Icon */}
-                                    <img
-                                        src={getSkillIconUrl(skillKey)}
-                                        alt={skillKey}
-                                        className="w-8 h-8 object-contain drop-shadow-lg mb-1 z-10"
-                                        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                                    </span>
+                                </div>
+
+                                <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-osrs-bg">
+                                    <div
+                                        className={`h-full rounded-full transition-all duration-500 ${isMax ? 'bg-osrs-gold shadow-[0_0_6px_rgb(var(--c-gold)/0.8)]' : 'bg-gradient-to-r from-osrs-orange to-osrs-gold'}`}
+                                        style={{ width: `${progress}%` }}
                                     />
-                                    {/* Name */}
-                                    <span className="capitalize text-osrs-yellow font-bold text-[10px] z-10 leading-tight">{skillKey}</span>
-                                    {/* Progress Bar (Bottom Edge) */}
-                                    <div className="absolute bottom-0 left-0 w-full h-1 bg-black/50">
-                                        <div
-                                            className="h-full transition-all duration-500"
-                                            style={{ width: `${progress}%`, backgroundColor: data.level === 99 ? '#d4af37' : '#00ff00' }}
-                                        />
-                                    </div>
-
-                                    {/* Sim Controls (Mobile Overlay) */}
-                                    {isSimMode && isCombat && (
-                                        <div className="absolute inset-x-0 bottom-6 flex justify-between px-1 z-20" onClick={(e) => e.stopPropagation()}>
-                                            <button
-                                                onClick={() => updateSimLevel(skillKey, -1)}
-                                                className="w-5 h-5 bg-red-900/80 border border-red-500 text-white rounded flex items-center justify-center text-xs hover:bg-red-800"
-                                            >-</button>
-                                            <button
-                                                onClick={() => updateSimLevel(skillKey, 1)}
-                                                className="w-5 h-5 bg-green-900/80 border border-green-500 text-white rounded flex items-center justify-center text-xs hover:bg-green-800"
-                                            >+</button>
-                                        </div>
-                                    )}
                                 </div>
 
-
-                                {/* DESKTOP LAYOUT (Rectangle, Detailed) */}
-                                <div className="hidden md:flex flex-col gap-2 h-full justify-between relative">
-                                    {/* Header Row */}
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-2">
-                                            <img
-                                                src={getSkillIconUrl(skillKey)}
-                                                alt={skillKey}
-                                                className="w-6 h-6 object-contain"
-                                                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                                            />
-                                            <span className="capitalize text-osrs-yellow font-bold text-sm">{skillKey}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            {isSimMode && isCombat && (
-                                                <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                                                    <button
-                                                        onClick={() => updateSimLevel(skillKey, -1)}
-                                                        className="w-5 h-5 bg-red-900/50 border border-red-500 text-white rounded flex items-center justify-center text-xs hover:bg-red-800"
-                                                    >-</button>
-                                                    <button
-                                                        onClick={() => updateSimLevel(skillKey, 1)}
-                                                        className="w-5 h-5 bg-green-900/50 border border-green-500 text-white rounded flex items-center justify-center text-xs hover:bg-green-800"
-                                                    >+</button>
-                                                </div>
-                                            )}
-                                            <span className={`text-lg font-bold ${data.level === 99 ? 'text-osrs-gold' : 'text-white'} ${isSimMode && data.level !== (stats[skillKey] as SkillData).level ? 'text-blue-300' : ''}`}>
-                                                {data.level}
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    {/* Progress Bar (Large) */}
-                                    <div className="w-full bg-black/50 h-2 rounded-full overflow-hidden border border-osrs-border/50 shadow-inner">
-                                        <div
-                                            className="h-full transition-all duration-500 shadow-[0_0_10px_rgba(0,0,0,0.3)]"
-                                            style={getProgressStyle(progress)}
-                                        />
-                                    </div>
-
-                                    {/* XP Row */}
-                                    <div className="flex justify-between text-[10px] text-gray-400 mt-auto">
-                                        <span>XP:</span>
-                                        <span className="text-white font-mono">{formatXp(data.xp)}</span>
-                                    </div>
+                                <div className="mt-1.5 hidden items-center justify-between text-[11px] text-gray-500 md:flex">
+                                    <span className="font-mono">{formatXp(data.xp)} xp</span>
+                                    {!isMax && <span>{Math.floor(progress)}%</span>}
+                                    {isMax && <span className="text-osrs-gold">Max</span>}
                                 </div>
-                            </div>
+
+                                {isSimMode && isCombat && (
+                                    <div className="mt-2 flex gap-1" onClick={(e) => e.stopPropagation()}>
+                                        <span
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={() => updateSimLevel(skillKey, -1)}
+                                            className="grid h-6 flex-1 place-items-center rounded border border-osrs-border bg-osrs-bg text-sm text-gray-300 hover:border-osrs-red/60 hover:text-osrs-red"
+                                            aria-label={`Lower ${skillKey}`}
+                                        >−</span>
+                                        <span
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={() => updateSimLevel(skillKey, 1)}
+                                            className="grid h-6 flex-1 place-items-center rounded border border-osrs-border bg-osrs-bg text-sm text-gray-300 hover:border-osrs-green/60 hover:text-osrs-green"
+                                            aria-label={`Raise ${skillKey}`}
+                                        >+</span>
+                                    </div>
+                                )}
+                            </button>
                         );
                     })}
                 </div>
             ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-in slide-in-from-bottom-4 duration-300">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 animate-fade-in">
                     {POPULAR_GOALS.map((goal, i) => {
                         const allMet = goal.requirements.every(req => activeStats[req.skill].level >= req.level);
                         return (
-                            <div key={i} className={`bg-osrs-panel border ${allMet ? 'border-green-500/50 bg-green-900/5' : 'border-osrs-border'} p-4 rounded-lg shadow-sm flex flex-col gap-3 transition-all`}>
-                                <div className="flex justify-between items-start">
+                            <div key={i} className={`card flex flex-col gap-3 p-4 ${allMet ? 'border-osrs-green/40' : ''}`}>
+                                <div className="flex items-start justify-between gap-3">
                                     <div>
-                                        <h4 className="text-xl font-bold text-osrs-gold flex items-center gap-2">
+                                        <h4 className="flex items-center gap-2 font-fantasy text-lg font-semibold tracking-wide text-osrs-text">
                                             {goal.name}
-                                            {allMet && <Trophy className="w-4 h-4 text-green-400" />}
+                                            {allMet && <Trophy className="h-4 w-4 text-osrs-green" />}
                                         </h4>
-                                        <p className="text-xs text-gray-400">{goal.description}</p>
+                                        <p className="text-xs text-gray-500">{goal.description}</p>
                                     </div>
-                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${goal.type === 'Quest' ? 'bg-blue-900/50 text-blue-300 border border-blue-500/30' : 'bg-purple-900/50 text-purple-300 border border-purple-500/30'}`}>
+                                    <span className={`badge ${goal.type === 'Quest' ? 'bg-osrs-blue/10 text-osrs-blue' : 'bg-osrs-magic/10 text-osrs-magic'}`}>
                                         {goal.type}
                                     </span>
                                 </div>
@@ -368,18 +308,18 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                         const currentLevel = activeStats[req.skill].level;
                                         const isMet = currentLevel >= req.level;
                                         return (
-                                            <div key={r} className={`flex items-center gap-2 p-2 rounded border ${isMet ? 'bg-green-900/20 border-green-500/30' : 'bg-black/20 border-white/5 opacity-80'}`}>
-                                                <img src={getSkillIconUrl(req.skill)} className="w-4 h-4" alt="" />
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="flex justify-between text-[10px]">
-                                                        <span className="capitalize text-gray-400 truncate">{req.skill}</span>
-                                                        <span className={isMet ? 'text-green-400 font-bold' : 'text-osrs-orange'}>
+                                            <div key={r} className="flex items-center gap-2 rounded-md bg-osrs-bg/50 px-2.5 py-2">
+                                                <img src={getSkillIconUrl(req.skill)} className="h-4 w-4" alt="" />
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex justify-between text-[11px]">
+                                                        <span className="truncate capitalize text-gray-400">{req.skill}</span>
+                                                        <span className={`font-mono ${isMet ? 'text-osrs-green' : 'text-osrs-orange'}`}>
                                                             {currentLevel}/{req.level}
                                                         </span>
                                                     </div>
-                                                    <div className="w-full bg-black/40 h-1 rounded-full mt-1 overflow-hidden">
+                                                    <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-osrs-bg">
                                                         <div
-                                                            className={`h-full transition-all duration-500 ${isMet ? 'bg-green-500' : 'bg-osrs-orange'}`}
+                                                            className={`h-full rounded-full transition-all duration-500 ${isMet ? 'bg-osrs-green' : 'bg-osrs-orange'}`}
                                                             style={{ width: `${Math.min(100, (currentLevel / req.level) * 100)}%` }}
                                                         />
                                                     </div>
@@ -396,15 +336,14 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
 
             {/* Advanced Skill Detail Modal */}
             {selectedSkill && createPortal(
-                <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/90 backdrop-blur-sm p-0 lg:p-4 animate-in fade-in duration-200" onClick={() => setSelectedSkill(null)}>
-                    <div className="bg-[#1e1e1e] border-y-2 lg:border border-osrs-gold rounded-none lg:rounded-lg p-6 lg:max-w-[70vw] w-screen h-screen lg:w-full lg:h-auto shadow-2xl relative overflow-hidden flex flex-col gap-6 pt-12 md:pt-6 lg:max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-                        <div className="absolute inset-0 opacity-5 pointer-events-none bg-[url('https://oldschool.runescape.wiki/images/Bank_interface.png')] bg-cover"></div>
+                <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-0 lg:p-4 animate-fade-in" onClick={() => setSelectedSkill(null)}>
+                    <div className="bg-osrs-bg lg:border border-osrs-border-strong rounded-none lg:rounded-2xl p-5 md:p-6 lg:w-[min(1100px,92vw)] w-screen h-screen lg:h-auto shadow-2xl relative flex flex-col gap-6 pt-12 md:pt-6 lg:max-h-[90vh] overflow-y-auto animate-in" onClick={(e) => e.stopPropagation()}>
 
                         <button
                             onClick={() => setSelectedSkill(null)}
-                            className="absolute top-4 right-4 text-gray-400 hover:text-white transition-colors z-20 bg-black/50 p-1 rounded-full hover:bg-red-500/50"
+                            className="absolute top-4 right-4 z-20 rounded-lg p-2 text-gray-400 transition-colors hover:bg-white/5 hover:text-osrs-text"
                         >
-                            <X size={24} />
+                            <X size={20} />
                         </button>
 
                         {/* Header Row */}
@@ -415,9 +354,9 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                 className="w-16 h-16 object-contain drop-shadow-lg"
                             />
                             <div>
-                                <h3 className="text-3xl font-fantasy text-osrs-gold capitalize">{selectedSkill}</h3>
+                                <h3 className="text-3xl font-fantasy font-semibold tracking-wide text-osrs-text capitalize">{selectedSkill}</h3>
                                 <div className="flex items-center gap-3 text-sm">
-                                    <span className="bg-osrs-bg px-2 py-0.5 rounded border border-osrs-border text-white">Level {(stats[selectedSkill] as SkillData).level}</span>
+                                    <span className="badge bg-osrs-gold/10 text-osrs-gold !text-xs !normal-case">Level {(stats[selectedSkill] as SkillData).level}</span>
                                     <span className="text-gray-400">
                                         Rank: {(stats[selectedSkill] as SkillData).rank === -1 ? 'Unranked' : (stats[selectedSkill] as SkillData).rank.toLocaleString()}
                                     </span>
@@ -430,35 +369,35 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
 
                             {/* Section 1: Current Level & XP Heatmap */}
                             <div className="flex flex-col gap-4">
-                                <div className="bg-black/30 p-4 rounded border border-osrs-border/50 h-full">
-                                    <h4 className="text-osrs-orange font-bold mb-4 flex items-center gap-2">
+                                <div className="card p-4 h-full">
+                                    <h4 className="section-title !text-base mb-4 flex items-center gap-2">
                                         <Star size={16} /> Level Progress
                                     </h4>
 
                                     {/* Stats Grid */}
                                     <div className="grid grid-cols-2 gap-4 mb-6">
-                                        <div className="bg-osrs-bg/50 p-2 rounded border border-white/5">
-                                            <div className="text-xs text-gray-400">Current XP</div>
-                                            <div className="text-white font-mono text-lg">{(stats[selectedSkill] as SkillData).xp.toLocaleString()}</div>
+                                        <div className="rounded-lg bg-osrs-bg/60 p-3">
+                                            <div className="text-[11px] uppercase tracking-wider text-gray-500">Current XP</div>
+                                            <div className="text-osrs-text font-mono text-lg">{(stats[selectedSkill] as SkillData).xp.toLocaleString()}</div>
                                         </div>
-                                        <div className="bg-osrs-bg/50 p-2 rounded border border-white/5">
-                                            <div className="text-xs text-gray-400">Next Level</div>
-                                            <div className="text-white font-mono text-lg">
+                                        <div className="rounded-lg bg-osrs-bg/60 p-3">
+                                            <div className="text-[11px] uppercase tracking-wider text-gray-500">Next Level</div>
+                                            <div className="text-osrs-text font-mono text-lg">
                                                 {(stats[selectedSkill] as SkillData).level < 99
                                                     ? getNextLevelXp((stats[selectedSkill] as SkillData).level).toLocaleString()
                                                     : 'MAX'}
                                             </div>
                                         </div>
-                                        <div className="bg-osrs-bg/50 p-2 rounded border border-white/5 col-span-2">
+                                        <div className="rounded-lg bg-osrs-bg/60 p-3 col-span-2">
                                             <div className="flex justify-between items-end mb-1">
-                                                <div className="text-xs text-gray-400">Remaining XP</div>
+                                                <div className="text-[11px] uppercase tracking-wider text-gray-500">Remaining XP</div>
                                                 <div className="text-osrs-yellow font-mono">
                                                     {(stats[selectedSkill] as SkillData).level < 99
                                                         ? (getNextLevelXp((stats[selectedSkill] as SkillData).level) - (stats[selectedSkill] as SkillData).xp).toLocaleString()
                                                         : '0'}
                                                 </div>
                                             </div>
-                                            <div className="w-full bg-black h-2 rounded-full overflow-hidden border border-white/10">
+                                            <div className="w-full bg-osrs-bg h-1.5 rounded-full overflow-hidden">
                                                 <div
                                                     className="h-full transition-all duration-500"
                                                     style={getProgressStyle(calculateProgress((stats[selectedSkill] as SkillData).level, (stats[selectedSkill] as SkillData).xp))}
@@ -471,8 +410,8 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                             </div>
 
                             {/* Next Unlocks Section */}
-                            <div className="bg-black/30 p-4 rounded border border-osrs-border/50">
-                                <h4 className="text-osrs-gold font-bold mb-3 flex items-center gap-2">
+                            <div className="card p-4">
+                                <h4 className="section-title !text-base mb-3 flex items-center gap-2">
                                     <Lock size={16} /> Upcoming Unlocks
                                 </h4>
                                 <div className="flex flex-col gap-2">
@@ -481,13 +420,13 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                         .sort((a, b) => a.level - b.level)
                                         .slice(0, 3)
                                         .map((unlock, idx) => (
-                                            <div key={idx} className="flex items-center gap-3 bg-black/40 p-2 rounded border border-white/5">
-                                                <div className="flex flex-col items-center justify-center bg-osrs-panel border border-osrs-border w-10 h-10 rounded shrink-0">
-                                                    <span className="text-white font-bold text-sm">{unlock.level}</span>
+                                            <div key={idx} className="flex items-center gap-3 rounded-lg bg-osrs-bg/60 p-2.5">
+                                                <div className="grid place-items-center bg-osrs-raised border border-osrs-border w-10 h-10 rounded-lg shrink-0">
+                                                    <span className="text-osrs-text font-semibold text-sm">{unlock.level}</span>
                                                 </div>
                                                 <div className="flex-1">
                                                     <p className="text-sm text-gray-200">{unlock.description}</p>
-                                                    <span className="text-[10px] text-osrs-gold uppercase tracking-wider bg-osrs-gold/10 px-1.5 py-0.5 rounded border border-osrs-gold/20">
+                                                    <span className="badge mt-1 bg-osrs-gold/10 text-osrs-gold">
                                                         {unlock.category}
                                                     </span>
                                                 </div>
@@ -507,8 +446,8 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
 
                             {/* Section 2: Time to 99 Calculator */}
                             <div className="flex flex-col gap-4">
-                                <div className="bg-black/30 p-4 rounded border border-osrs-border/50 h-full">
-                                    <h4 className="text-osrs-orange font-bold mb-4 flex items-center gap-2">
+                                <div className="card p-4 h-full">
+                                    <h4 className="section-title !text-base mb-4 flex items-center gap-2">
                                         <Calculator size={16} /> Time to Level Calculator
                                     </h4>
 
@@ -516,18 +455,18 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                         {/* Target Level Input */}
                                         <div className="flex gap-4">
                                             <div className="flex-1">
-                                                <label className="text-xs text-gray-400 block mb-1">Target Level</label>
+                                                <label className="label !mb-1.5">Target Level</label>
                                                 <input
                                                     type="number"
                                                     min="1" max="126"
                                                     value={targetLevel}
                                                     onChange={(e) => setTargetLevel(Number(e.target.value))}
-                                                    className="w-full bg-osrs-bg border border-osrs-border rounded px-3 py-2 text-white font-mono focus:border-osrs-gold outline-none"
+                                                    className="input py-2 font-mono"
                                                 />
                                             </div>
                                             {SKILL_PRESETS[selectedSkill] && (
                                                 <div className="flex-1 relative" ref={methodDropdownRef}>
-                                                    <label className="text-xs text-gray-400 block mb-1">Method Preset</label>
+                                                    <label className="label !mb-1.5">Method Preset</label>
                                                     <div
                                                         className="relative"
                                                         onClick={() => setIsMethodDropdownOpen(!isMethodDropdownOpen)}
@@ -540,13 +479,13 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                                                 setIsMethodDropdownOpen(true);
                                                             }}
                                                             placeholder="Search method..."
-                                                            className="w-full bg-osrs-bg border border-osrs-border rounded px-3 py-2 text-white text-sm focus:border-osrs-gold outline-none pr-8"
+                                                            className="input py-2 text-sm pr-8"
                                                         />
                                                         <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={14} />
                                                     </div>
 
                                                     {isMethodDropdownOpen && (
-                                                        <div className="absolute top-full left-0 right-0 mt-1 bg-osrs-bg border border-osrs-border rounded shadow-xl z-50 max-h-48 overflow-y-auto">
+                                                        <div className="absolute top-full left-0 right-0 mt-1 bg-osrs-card border border-osrs-border-strong rounded-lg shadow-2xl z-50 max-h-56 overflow-y-auto py-1">
                                                             {SKILL_PRESETS[selectedSkill]!
                                                                 .filter(preset => preset.name.toLowerCase().includes(methodSearch.toLowerCase()))
                                                                 .map((preset, i) => (
@@ -557,7 +496,7 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                                                             setMethodSearch(preset.name);
                                                                             setIsMethodDropdownOpen(false);
                                                                         }}
-                                                                        className="px-3 py-2 hover:bg-osrs-panel cursor-pointer text-sm text-gray-300 hover:text-white border-b border-white/5 last:border-0"
+                                                                        className="px-3 py-2 hover:bg-osrs-gold/10 cursor-pointer text-sm text-gray-300 hover:text-osrs-text"
                                                                     >
                                                                         <div className="font-bold">{preset.name}</div>
                                                                         <div className="text-xs text-osrs-gold">{preset.xpRate.toLocaleString()} XP/hr</div>
@@ -575,23 +514,23 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
 
                                         {/* Combat Stats Input */}
                                         {showCombatSettings && (
-                                            <div className="bg-osrs-bg/30 p-3 rounded border border-white/5 space-y-3">
-                                                <div className="flex items-center gap-2 text-xs text-osrs-yellow font-bold">
+                                            <div className="rounded-lg border border-osrs-border bg-osrs-bg/40 p-3 space-y-3">
+                                                <div className="flex items-center gap-2 text-xs text-osrs-yellow font-semibold">
                                                     <Settings size={12} /> Combat Settings
                                                 </div>
                                                 <div className="flex gap-4">
                                                     <div className="flex-1">
-                                                        <label className="text-xs text-gray-400 block mb-1">Max Hit</label>
+                                                        <label className="label !mb-1.5">Max Hit</label>
                                                         <input
                                                             type="number"
                                                             value={maxHit}
                                                             onChange={(e) => setMaxHit(Number(e.target.value))}
                                                             placeholder="0"
-                                                            className="w-full bg-osrs-bg border border-osrs-border rounded px-3 py-2 text-white font-mono focus:border-osrs-gold outline-none"
+                                                            className="input py-2 font-mono"
                                                         />
                                                     </div>
                                                     <div className="flex-1 relative" ref={weaponDropdownRef}>
-                                                        <label className="text-xs text-gray-400 block mb-1">Weapon</label>
+                                                        <label className="label !mb-1.5">Weapon</label>
                                                         <div
                                                             className="relative"
                                                             onClick={() => setIsWeaponDropdownOpen(!isWeaponDropdownOpen)}
@@ -604,13 +543,13 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                                                     setIsWeaponDropdownOpen(true);
                                                                 }}
                                                                 placeholder="Search weapon..."
-                                                                className="w-full bg-osrs-bg border border-osrs-border rounded px-3 py-2 text-white text-sm focus:border-osrs-gold outline-none pr-8"
+                                                                className="input py-2 text-sm pr-8"
                                                             />
                                                             <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={14} />
                                                         </div>
 
                                                         {isWeaponDropdownOpen && (
-                                                            <div className="absolute top-full left-0 right-0 mt-1 bg-osrs-bg border border-osrs-border rounded shadow-xl z-50 max-h-48 overflow-y-auto">
+                                                            <div className="absolute top-full left-0 right-0 mt-1 bg-osrs-card border border-osrs-border-strong rounded-lg shadow-2xl z-50 max-h-56 overflow-y-auto py-1">
                                                                 {WEAPON_DATA
                                                                     .filter(w => {
                                                                         const matchesSearch = w.name.toLowerCase().includes(weaponSearch.toLowerCase());
@@ -628,10 +567,10 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                                                                 setWeaponSearch(w.name);
                                                                                 setIsWeaponDropdownOpen(false);
                                                                             }}
-                                                                            className="px-3 py-2 hover:bg-osrs-panel cursor-pointer text-sm text-gray-300 hover:text-white border-b border-white/5 last:border-0 flex justify-between items-center"
+                                                                            className="px-3 py-2 hover:bg-osrs-gold/10 cursor-pointer text-sm text-gray-300 hover:text-osrs-text flex justify-between items-center"
                                                                         >
                                                                             <span>{w.name}</span>
-                                                                            <span className="text-xs text-osrs-gold bg-black/50 px-1.5 py-0.5 rounded">{w.speed} ticks</span>
+                                                                            <span className="badge bg-osrs-gold/10 text-osrs-gold">{w.speed} ticks</span>
                                                                         </div>
                                                                     ))
                                                                 }
@@ -658,20 +597,20 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
 
                                         {/* XP Rate Input */}
                                         <div>
-                                            <label className="text-xs text-gray-400 block mb-1">XP Rate (XP/hr)</label>
+                                            <label className="label !mb-1.5">XP Rate (XP/hr)</label>
                                             <input
                                                 type="number"
                                                 value={calcXpRate}
                                                 onChange={(e) => setCalcXpRate(Number(e.target.value))}
-                                                className="w-full bg-osrs-bg border border-osrs-border rounded px-3 py-2 text-white font-mono focus:border-osrs-gold outline-none"
+                                                className="input py-2 font-mono"
                                             />
                                         </div>
 
                                         {/* Results */}
-                                        <div className="bg-osrs-bg/30 p-3 rounded border border-white/5 space-y-2">
+                                        <div className="rounded-lg border border-osrs-gold/25 bg-osrs-gold/[0.04] p-3.5 space-y-2">
                                             <div className="flex justify-between items-center text-sm">
                                                 <span className="text-gray-300">XP Needed:</span>
-                                                <span className="text-white font-mono font-bold">
+                                                <span className="text-osrs-text font-mono font-bold">
                                                     {(getTargetXp(targetLevel) - (stats[selectedSkill] as SkillData).xp > 0
                                                         ? getTargetXp(targetLevel) - (stats[selectedSkill] as SkillData).xp
                                                         : 0).toLocaleString()}
@@ -719,7 +658,7 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
 
                                                     if (missingData) {
                                                         return (
-                                                            <div className="text-xs text-red-400 text-center py-1">
+                                                            <div className="text-xs text-osrs-red text-center py-1">
                                                                 Price data unavailable for this method.
                                                             </div>
                                                         );
@@ -732,13 +671,13 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                                         <div className="space-y-2 pt-1">
                                                             <div className="flex justify-between items-center text-sm">
                                                                 <span className="text-gray-300">GP / XP:</span>
-                                                                <span className={`font-mono font-bold ${gpPerXp > 0 ? 'text-red-400' : 'text-green-400'}`}>
+                                                                <span className={`font-mono font-bold ${gpPerXp > 0 ? 'text-osrs-red' : 'text-osrs-green'}`}>
                                                                     {gpPerXp > 0 ? '+' : ''}{gpPerXp.toFixed(2)} gp
                                                                 </span>
                                                             </div>
                                                             <div className="flex justify-between items-center text-sm">
                                                                 <span className="text-gray-300">Total Cost:</span>
-                                                                <span className={`font-mono font-bold ${totalCost > 0 ? 'text-red-400' : 'text-green-400'}`}>
+                                                                <span className={`font-mono font-bold ${totalCost > 0 ? 'text-osrs-red' : 'text-osrs-green'}`}>
                                                                     {totalCost > 0 ? '+' : ''}{Math.abs(totalCost) >= 1000000
                                                                         ? (totalCost / 1000000).toFixed(2) + 'M'
                                                                         : Math.floor(totalCost).toLocaleString()} gp
@@ -750,7 +689,7 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                                     return (
                                                         <div className="flex justify-between items-center text-xs pt-1 text-gray-400">
                                                             <span>Actions Required:</span>
-                                                            <span className="text-white font-mono">{Math.ceil(xpNeeded / currentMethod.xpPerAction).toLocaleString()}</span>
+                                                            <span className="text-osrs-text font-mono">{Math.ceil(xpNeeded / currentMethod.xpPerAction).toLocaleString()}</span>
                                                         </div>
                                                     );
                                                 }
@@ -768,7 +707,7 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                 href={`https://oldschool.runescape.wiki/w/Pay-to-play_${selectedSkill}_training`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="flex items-center gap-2 text-osrs-orange hover:text-white transition-colors text-sm"
+                                className="btn-ghost !px-3 text-osrs-orange"
                             >
                                 View full guide on OSRS Wiki <ExternalLink size={12} />
                             </a>

@@ -1,127 +1,109 @@
 import React, { ReactNode } from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import { Coins, Anchor, Home } from 'lucide-react';
 import ImmersiveOrientationNotice from './ImmersiveOrientationNotice';
 import PriceAlertMonitor from './PriceAlertMonitor';
 import AlertSidebar from './AlertSidebar';
+import { HOME, TOOLS, itemIconUrl } from '../config/tools';
 
 interface LayoutProps {
   children: ReactNode;
 }
 
+const NAV = [HOME, ...TOOLS];
+
+const Brand = () => (
+  <Link to="/" className="group flex items-center gap-3">
+    <div className="relative grid h-10 w-10 place-items-center rounded-lg border border-osrs-gold/40 bg-gradient-to-b from-osrs-raised to-osrs-card shadow-stone transition-colors group-hover:border-osrs-gold/80">
+      <img src={itemIconUrl(995)} alt="" className="h-7 w-7 object-contain [image-rendering:pixelated]" />
+    </div>
+    <div className="leading-none">
+      <span className="block font-fantasy text-lg font-bold tracking-wide text-osrs-text">
+        OSRS <span className="text-osrs-gold">Master Suite</span>
+      </span>
+      <span className="mt-1 hidden text-[10px] font-semibold uppercase tracking-[0.2em] text-gray-500 sm:block">
+        Market &amp; efficiency tools
+      </span>
+    </div>
+  </Link>
+);
+
 const Layout: React.FC<LayoutProps> = ({ children }) => {
   return (
-    <div className="min-h-screen bg-osrs-bg text-gray-200 font-body flex flex-col items-center">
+    <div className="min-h-screen flex flex-col">
       <ImmersiveOrientationNotice />
+
       {/* Header */}
-      <header className="w-full bg-osrs-panel border-b-2 border-osrs-gold shadow-lg sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 py-3">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+      <header className="sticky top-0 z-50 w-full border-b border-osrs-border bg-osrs-bg/80 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 md:px-6">
+          <Brand />
 
-            {/* Logo / Brand */}
-            <Link to="/" className="flex items-center gap-3 group hover:opacity-90 transition-opacity">
-              <div className="p-2 bg-osrs-border rounded-full border border-osrs-gold group-hover:bg-osrs-gold group-hover:text-black transition-colors">
-                <Anchor className="w-6 h-6" />
-              </div>
-              <div>
-                <h1 className="text-2xl font-fantasy text-osrs-yellow drop-shadow-md">
-                  OSRS Master Suite
-                </h1>
-                <p className="text-[10px] text-osrs-orange tracking-widest uppercase hidden md:block">
-                  Efficiency & Market Tools
-                </p>
-              </div>
-            </Link>
-
-            {/* Navigation */}
-            <nav className="flex items-center gap-1 bg-black/30 rounded-full p-1 border border-osrs-border/50">
+          {/* Desktop navigation */}
+          <nav className="hidden md:flex items-center gap-1" aria-label="Main">
+            {NAV.map(item => (
               <NavLink
-                to="/"
-                end
+                key={item.path}
+                to={item.path}
+                end={item.path === '/'}
                 className={({ isActive }) =>
-                  `flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all ${isActive
-                    ? 'bg-osrs-gold text-black shadow-lg'
-                    : 'text-gray-400 hover:text-white hover:bg-white/10'}`
+                  `relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive
+                    ? 'text-osrs-gold bg-osrs-gold/10'
+                    : 'text-gray-400 hover:text-osrs-text hover:bg-white/5'}`
                 }
               >
-                <Home size={16} /> <span className="hidden sm:inline">Home</span>
+                {({ isActive }) => (
+                  <>
+                    <item.icon size={16} strokeWidth={2.25} />
+                    <span>{item.label}</span>
+                    {isActive && (
+                      <span className="absolute inset-x-3 -bottom-[13px] h-0.5 rounded-full bg-osrs-gold shadow-[0_0_8px_rgb(var(--c-gold)/0.8)]" />
+                    )}
+                  </>
+                )}
               </NavLink>
-
-              <NavLink
-                to="/flipper"
-                className={({ isActive }) =>
-                  `flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all ${isActive
-                    ? 'bg-osrs-gold text-black shadow-lg'
-                    : 'text-gray-400 hover:text-white hover:bg-white/10'}`
-                }
-              >
-                <Coins size={16} /> <span className="hidden sm:inline">Flipper</span>
-              </NavLink>
-
-              <NavLink
-                to="/alchemy"
-                className={({ isActive }) =>
-                  `flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all ${isActive
-                    ? 'bg-osrs-gold text-black shadow-lg'
-                    : 'text-gray-400 hover:text-white hover:bg-white/10'}`
-                }
-              >
-                <span className="text-lg leading-none">✨</span> <span className="hidden sm:inline">Alchemy</span>
-              </NavLink>
-
-              <NavLink
-                to="/skills"
-                className={({ isActive }) =>
-                  `flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all ${isActive
-                    ? 'bg-osrs-gold text-black shadow-lg'
-                    : 'text-gray-400 hover:text-white hover:bg-white/10'}`
-                }
-              >
-                <span className="text-lg leading-none">📊</span> <span className="hidden sm:inline">Skills</span>
-              </NavLink>
-
-              <NavLink
-                to="/bis"
-                className={({ isActive }) =>
-                  `flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all ${isActive
-                    ? 'bg-osrs-gold text-black shadow-lg'
-                    : 'text-gray-400 hover:text-white hover:bg-white/10'}`
-                }
-              >
-                <span className="text-lg leading-none">⚔️</span> <span className="hidden sm:inline">Best in Slot</span>
-              </NavLink>
-
-              <NavLink
-                to="/diaries"
-                className={({ isActive }) =>
-                  `flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all ${isActive
-                    ? 'bg-osrs-gold text-black shadow-lg'
-                    : 'text-gray-400 hover:text-white hover:bg-white/10'}`
-                }
-              >
-                <span className="text-lg leading-none">🏆</span> <span className="hidden sm:inline">Diaries</span>
-              </NavLink>
-            </nav>
-          </div>
+            ))}
+          </nav>
         </div>
+        {/* Gold hairline under the header */}
+        <div className="h-px w-full bg-gradient-to-r from-transparent via-osrs-gold/40 to-transparent" />
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-[1800px] p-4 md:p-8">
+      {/* Main Content (bottom padding clears the mobile tab bar) */}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-28 md:px-6 md:py-10 md:pb-12">
         {children}
       </main>
 
       {/* Footer */}
-      <footer className="w-full bg-black/50 p-6 text-center text-gray-500 text-sm border-t border-osrs-border">
-        <p>© {new Date().getFullYear()} OSRS Master Suite. Not affiliated with Jagex.</p>
-        <p className="mt-2 text-xs">
-          Prices sourced directly from the OSRS Wiki Real-time API. Margins include estimated GE Tax.
-        </p>
+      <footer className="hidden md:block border-t border-osrs-border/70">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5 text-xs text-gray-500">
+          <p>© {new Date().getFullYear()} OSRS Master Suite · Not affiliated with Jagex.</p>
+          <p>Prices from the OSRS Wiki real-time API · Margins include 2% GE tax</p>
+        </div>
       </footer>
-      {/* Layout Elements */}
+
+      {/* Mobile tab bar */}
+      <nav
+        className="md:hidden fixed inset-x-0 bottom-0 z-50 border-t border-osrs-border bg-osrs-bg/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+        aria-label="Main"
+      >
+        <div className="grid grid-cols-6">
+          {NAV.map(item => (
+            <NavLink
+              key={item.path}
+              to={item.path}
+              end={item.path === '/'}
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition-colors ${isActive ? 'text-osrs-gold' : 'text-gray-500'}`
+              }
+            >
+              <item.icon size={20} strokeWidth={2} />
+              <span className="truncate max-w-full px-1">{item.label === 'Best in Slot' ? 'BiS' : item.label}</span>
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+
       <PriceAlertMonitor />
       <AlertSidebar />
-
     </div>
   );
 };

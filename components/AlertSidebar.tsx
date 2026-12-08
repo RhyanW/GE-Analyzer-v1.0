@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { getAlerts, getAlertLivePrice, removeAlert, clearNotified, getAlertSettings, saveAlertSettings, AlertSettings, getFlipHistory, addCompletedFlip, clearFlipHistory } from '../services/alerts';
 import { calculateGeTax, breakEvenSellPrice } from '../utils/tax';
-import { PriceAlert, WikiPriceData, AlertCategory, CompletedFlip } from '../types';
-import { Bell, ChevronRight, ChevronLeft, X, Trash2, Search, Settings, Volume2, VolumeX, Link, Filter, TrendingUp, History, Download, Coins, DollarSign, Calculator, ShieldCheck, Target, Clock, ArrowRight } from 'lucide-react';
+import { PriceAlert, WikiPriceData, AlertCategory, AlertType, CompletedFlip } from '../types';
+import { Bell, X, Trash2, Search, Settings, Volume2, VolumeX, Link, Coins, DollarSign, ShieldCheck, ArrowRight } from 'lucide-react';
 
 const formatCompactGP = (gp: number) => {
     if (gp >= 1000000000) return (gp / 1000000000).toFixed(2).replace(/\.00$/, '') + 'B';
@@ -162,373 +162,342 @@ const AlertSidebar: React.FC = () => {
         saveAlertSettings(newSettings);
     };
 
+    // Close on Escape
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsOpen(false); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [isOpen]);
+
     if (alerts.length === 0 && history.length === 0) return null;
 
+    const activeCount = alerts.filter(a => !a.isNotified).length;
+    const triggeredCount = alerts.length - activeCount;
+
     return (
-        <div className={`fixed right-0 top-[80px] bottom-0 z-40 flex transition-transform duration-300 ease-in-out ${isOpen ? 'translate-x-0' : 'translate-x-[calc(100%-40px)]'}`}>
-            {/* Toggle Handle */}
-            <button
-                onClick={() => setIsOpen(!isOpen)}
-                className={`w-10 flex flex-col items-center pt-8 bg-osrs-panel border-l-2 border-y-2 border-osrs-gold rounded-l-xl shadow-2xl group ${notifiedAlerts.length > 0 ? 'animate-pulse' : ''}`}
-            >
-                {isOpen ? (
-                    <ChevronRight className="text-osrs-gold group-hover:scale-125 transition-transform" />
-                ) : (
-                    <>
-                        <ChevronLeft className="text-osrs-gold group-hover:scale-125 transition-transform" />
-                        <div className="relative mt-4">
-                            <Bell className={`w-5 h-5 ${notifiedAlerts.length > 0 ? 'text-green-500 animate-bounce' : 'text-gray-500'}`} />
-                            {alerts.length > 0 && (
-                                <span className="absolute -top-2 -right-2 bg-red-500 text-white text-[9px] font-bold px-1 rounded-full border border-black min-w-[14px]">
-                                    {alerts.length}
-                                </span>
-                            )}
-                        </div>
-                        <div className="[writing-mode:vertical-lr] text-osrs-gold font-fantasy text-sm font-bold mt-6 uppercase tracking-[0.15em] drop-shadow-sm">
-                            Market Watch
-                        </div>
-                    </>
-                )}
-            </button>
-
-            {/* Sidebar Content */}
-            <div className={`w-[320px] bg-osrs-bg border-l-2 border-osrs-gold flex flex-col shadow-2xl relative overflow-hidden`}>
-
-                {/* Header */}
-                <div className="p-4 bg-osrs-panel border-b-2 border-osrs-gold flex items-center justify-between relative z-10">
-                    <h3 className="text-osrs-gold font-fantasy text-lg flex items-center gap-2">
-                        <Bell size={18} /> Market Watch
-                    </h3>
-                    <div className="flex items-center gap-2">
-                        {!showSettings && (
-                            <>
-                                <button
-                                    onClick={() => setActiveTab('active')}
-                                    className={`p-1.5 rounded transition-colors ${activeTab === 'active' ? 'bg-osrs-gold text-black' : 'text-gray-500 hover:text-white'}`}
-                                    title="Active Alerts"
-                                >
-                                    <TrendingUp size={16} />
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab('history')}
-                                    className={`p-1.5 rounded transition-colors ${activeTab === 'history' ? 'bg-osrs-gold text-black' : 'text-gray-500 hover:text-white'}`}
-                                    title="Flip History"
-                                >
-                                    <History size={16} />
-                                </button>
-                            </>
+        <>
+            {/* Launcher */}
+            {!isOpen && (
+                <button
+                    onClick={() => setIsOpen(true)}
+                    className={`fixed bottom-20 right-4 z-40 flex items-center gap-2.5 rounded-full border bg-osrs-panel/95 p-3 shadow-2xl md:py-2.5 md:pl-3 md:pr-4 backdrop-blur transition-all hover:-translate-y-0.5 md:bottom-6 md:right-6 animate-fade-in-up
+                        ${triggeredCount > 0 ? 'border-osrs-green/60 shadow-[0_0_24px_-4px_rgb(var(--c-green)/0.5)]' : 'border-osrs-gold/40 hover:border-osrs-gold/80'}`}
+                    aria-label={`Open Market Watch (${activeCount} active alerts)`}
+                >
+                    <span className="relative">
+                        <Bell className={`h-5 w-5 ${triggeredCount > 0 ? 'text-osrs-green animate-swing' : 'text-osrs-gold'}`} />
+                        {activeCount > 0 && (
+                            <span className="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-osrs-gold px-1 text-[10px] font-bold text-[#1d1608]">
+                                {activeCount}
+                            </span>
                         )}
-                        <button
-                            onClick={() => setShowSettings(!showSettings)}
-                            className={`p-1.5 rounded transition-colors ${showSettings ? 'bg-osrs-gold text-black' : 'text-gray-500 hover:text-white'}`}
-                        >
-                            <Settings size={16} />
-                        </button>
-                        <button onClick={() => setIsOpen(false)} className="text-gray-500 hover:text-white">
-                            <X size={18} />
-                        </button>
-                    </div>
-                </div>
+                    </span>
+                    <span className="hidden text-left leading-tight md:block">
+                        <span className="block text-sm font-semibold text-osrs-text">Market Watch</span>
+                        <span className="block text-[10px] text-gray-500">
+                            {triggeredCount > 0
+                                ? <span className="text-osrs-green">{triggeredCount} target{triggeredCount > 1 ? 's' : ''} hit</span>
+                                : monitorStatus.lastCheck
+                                    ? <>Checked {monitorStatus.lastCheck.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</>
+                                    : 'Monitoring prices'}
+                        </span>
+                    </span>
+                </button>
+            )}
 
-                {showSettings ? (
-                    <div className="flex-1 p-4 space-y-6 animate-in fade-in slide-in-from-right-4 duration-200">
-                        <div className="space-y-4">
-                            <h4 className="text-osrs-yellow font-bold text-sm border-b border-osrs-border pb-1">Alert Settings</h4>
+            {/* Drawer */}
+            {isOpen && (
+                <div className="fixed inset-0 z-[60] flex justify-end">
+                    <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] animate-fade-in" onClick={() => setIsOpen(false)} />
 
-                            <div className="flex justify-between items-center p-3 bg-black/40 rounded border border-white/5">
-                                <div className="flex items-center gap-2">
-                                    {settings.enableSound ? <Volume2 size={16} className="text-osrs-gold" /> : <VolumeX size={16} className="text-gray-500" />}
-                                    <span className="text-sm font-bold">OSRS Sound Alerts</span>
-                                </div>
-                                <button
-                                    onClick={handleToggleSound}
-                                    className={`w-12 h-6 rounded-full relative transition-colors ${settings.enableSound ? 'bg-osrs-gold' : 'bg-gray-700'}`}
-                                >
-                                    <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${settings.enableSound ? 'right-1' : 'left-1'}`} />
-                                </button>
-                            </div>
-
-                            <div className="space-y-2 p-3 bg-black/40 rounded border border-white/5">
-                                <div className="flex items-center gap-2 text-osrs-gold">
-                                    <Link size={18} />
-                                    <span className="text-sm font-bold">Discord/Webhook URL</span>
-                                </div>
-                                <input
-                                    type="text"
-                                    value={settings.webhookUrl}
-                                    onChange={(e) => handleWebhookChange(e.target.value)}
-                                    placeholder="https://discord.com/api/webhooks/..."
-                                    className="w-full bg-black/60 border border-osrs-border rounded px-3 py-2 text-xs text-gray-300 outline-none focus:border-osrs-gold font-mono"
-                                />
-                                <p className="text-[10px] text-gray-500 italic">Sent when alerts trigger even if tab is backgrounded.</p>
-                            </div>
-                        </div>
-                        <button
-                            onClick={() => setShowSettings(false)}
-                            className="w-full py-2 bg-osrs-border border border-osrs-gold/30 text-osrs-gold font-bold text-xs rounded hover:bg-osrs-gold hover:text-black transition-all"
-                        >
-                            Back to Alerts
-                        </button>
-                    </div>
-                ) : activeTab === 'active' ? (
-                    <>
-                        {/* Search & Filters */}
-                        <div className="p-3 bg-black/20 border-b border-osrs-border/30 space-y-3">
-                            <div className="relative">
-                                <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500" size={12} />
-                                <input
-                                    type="text"
-                                    value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
-                                    placeholder="Search active watches..."
-                                    className="w-full bg-black/40 border border-osrs-border rounded pl-8 pr-2 py-1.5 text-[11px] outline-none focus:border-osrs-gold"
-                                />
-                            </div>
-                            <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
-                                {['All', ...Object.values(AlertCategory)].map(cat => (
+                    <aside className="relative flex h-full w-full max-w-[400px] flex-col border-l border-osrs-border-strong bg-osrs-bg shadow-2xl animate-fade-in-right" aria-label="Market Watch">
+                        {/* Header */}
+                        <div className="trim-gold border-b border-osrs-border bg-osrs-panel px-4 pb-3 pt-4">
+                            <div className="flex items-center justify-between">
+                                <h3 className="section-title flex items-center gap-2"><Bell className="h-4 w-4" /> Market Watch</h3>
+                                <div className="flex items-center gap-1">
                                     <button
-                                        key={cat}
-                                        onClick={() => setSelectedCategory(cat as any)}
-                                        className={`px-3 py-1.5 rounded text-[11px] font-bold whitespace-nowrap transition-all border ${selectedCategory === cat ? 'bg-osrs-gold text-black border-osrs-gold' : 'border-white/5 text-gray-500 hover:text-white hover:bg-white/5'}`}
+                                        onClick={() => setShowSettings(!showSettings)}
+                                        className={`rounded-lg p-2 transition-colors ${showSettings ? 'bg-osrs-gold/15 text-osrs-gold' : 'text-gray-500 hover:bg-white/5 hover:text-osrs-text'}`}
+                                        aria-label="Alert settings"
                                     >
-                                        {cat}
+                                        <Settings className="h-4 w-4" />
                                     </button>
-                                ))}
+                                    <button onClick={() => setIsOpen(false)} className="rounded-lg p-2 text-gray-500 hover:bg-white/5 hover:text-osrs-text" aria-label="Close">
+                                        <X className="h-4 w-4" />
+                                    </button>
+                                </div>
                             </div>
+                            {!showSettings && (
+                                <div className="segmented mt-3">
+                                    <button className={activeTab === 'active' ? 'is-active' : ''} onClick={() => setActiveTab('active')}>
+                                        Watching <span className="ml-1 font-mono text-xs opacity-70">{activeCount}</span>
+                                    </button>
+                                    <button className={activeTab === 'history' ? 'is-active' : ''} onClick={() => setActiveTab('history')}>
+                                        Flip ledger <span className="ml-1 font-mono text-xs opacity-70">{history.length}</span>
+                                    </button>
+                                </div>
+                            )}
                         </div>
 
-                        {/* Alerts List */}
-                        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-6">
-                            {activeAlerts.length === 0 && searchQuery && (
-                                <div className="text-center py-8 text-gray-600 italic text-xs">No items match "{searchQuery}"</div>
-                            )}
+                        {showSettings ? (
+                            <div className="flex-1 space-y-4 overflow-y-auto p-4 animate-fade-in">
+                                <div className="card flex items-center justify-between p-4">
+                                    <div className="flex items-center gap-3">
+                                        {settings.enableSound ? <Volume2 className="h-5 w-5 text-osrs-gold" /> : <VolumeX className="h-5 w-5 text-gray-500" />}
+                                        <div>
+                                            <p className="text-sm font-semibold text-osrs-text">Sound alerts</p>
+                                            <p className="text-xs text-gray-500">Chime when a target is hit</p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        onClick={handleToggleSound}
+                                        role="switch"
+                                        aria-checked={settings.enableSound}
+                                        aria-label="Sound alerts"
+                                        className={`relative h-6 w-11 rounded-full transition-colors ${settings.enableSound ? 'bg-osrs-gold' : 'bg-osrs-border-strong'}`}
+                                    >
+                                        <span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-all ${settings.enableSound ? 'left-6' : 'left-1'}`} />
+                                    </button>
+                                </div>
 
-                            {activeAlerts.length > 0 && (
-                                <div className="space-y-4">
-                                    <p className="text-[10px] text-osrs-orange uppercase font-bold tracking-widest px-1">Active Tracker</p>
-                                    {activeAlerts.map((alert, i) => {
-                                        const progress = calculateProgress(alert);
-                                        const current = getCurrentPrice(alert);
-                                        const profitStats = calculateProfit(alert);
-                                        const distance = calculateDistance(alert);
+                                <div className="card space-y-2 p-4">
+                                    <label className="flex items-center gap-2 text-sm font-semibold text-osrs-text" htmlFor="webhook">
+                                        <Link className="h-4 w-4 text-osrs-gold" /> Discord webhook
+                                    </label>
+                                    <input
+                                        id="webhook"
+                                        type="text"
+                                        value={settings.webhookUrl}
+                                        onChange={(e) => handleWebhookChange(e.target.value)}
+                                        placeholder="https://discord.com/api/webhooks/…"
+                                        className="input py-2 text-xs"
+                                    />
+                                    <p className="text-xs text-gray-500">Posts a message when an alert triggers while this page is open.</p>
+                                </div>
 
-                                        return (
-                                            <div key={i} className={`bg-osrs-card border-2 rounded-lg overflow-hidden group transition-all shadow-xl relative ${distance?.isHot ? 'border-osrs-gold animate-pulse-slow shadow-osrs-gold/20' : alert.isTrackingFlip ? 'border-osrs-yellow/40 hover:border-osrs-yellow' : 'border-osrs-border hover:border-osrs-gold/50'}`}>
-                                                {distance?.isHot && (
-                                                    <div className="absolute top-0 right-0 p-1.5 bg-osrs-gold text-black text-[8px] font-bold uppercase tracking-widest rounded-bl z-20">
-                                                        Near Target
-                                                    </div>
-                                                )}
-                                                <div className="p-3.5 space-y-3.5">
-                                                    <div className="flex justify-between items-start gap-2">
-                                                        <div className="flex-1 min-w-0">
-                                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                                                <p className="text-osrs-yellow font-bold text-sm leading-tight truncate" title={alert.name}>{alert.name}</p>
-                                                                {alert.isTrackingFlip && (
-                                                                    <span className="text-[9px] px-1 py-0.5 rounded bg-osrs-gold/20 text-osrs-gold border border-osrs-gold/30 flex items-center gap-0.5 font-bold">
-                                                                        <DollarSign size={8} /> FLIP
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            <div className="flex items-center gap-2 mt-1">
-                                                                <p className="text-[10px] text-gray-500 uppercase font-bold tracking-wider whitespace-nowrap">{alert.priceType} • {alert.alertType}</p>
-                                                                {distance && (
-                                                                    <div className={`flex items-center gap-1 text-[10px] font-bold font-mono ${distance.percentDiff > 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                                                        <Target size={10} />
-                                                                        <span>{distance.percentDiff.toFixed(1)}%</span>
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                                                            {alert.isTrackingFlip && (
-                                                                <button
-                                                                    onClick={() => handleMarkAsSold(alert)}
-                                                                    className="text-white hover:bg-green-600 p-1.5 bg-green-500 rounded shadow-sm transition-colors"
-                                                                    title="Finalize Flip"
-                                                                >
-                                                                    <ShieldCheck size={14} />
-                                                                </button>
-                                                            )}
-                                                            <button
-                                                                onClick={() => removeAlert(alert.id, alert.targetPrice)}
-                                                                className="text-gray-400 hover:text-red-500 p-1.5 hover:bg-red-500/10 rounded transition-colors"
-                                                            >
-                                                                <Trash2 size={14} />
-                                                            </button>
-                                                        </div>
-                                                    </div>
+                                <button onClick={() => setShowSettings(false)} className="btn-secondary w-full">Back to alerts</button>
+                            </div>
+                        ) : activeTab === 'active' ? (
+                            <>
+                                {/* Search & Filters */}
+                                <div className="space-y-2.5 border-b border-osrs-border px-4 py-3">
+                                    <div className="relative">
+                                        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-500" />
+                                        <input
+                                            type="text"
+                                            value={searchQuery}
+                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            placeholder="Search watches…"
+                                            className="input py-2 pl-9 text-sm"
+                                        />
+                                    </div>
+                                    <div className="flex gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
+                                        {['All', ...Object.values(AlertCategory)].map(cat => (
+                                            <button
+                                                key={cat}
+                                                onClick={() => setSelectedCategory(cat as any)}
+                                                className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors ${selectedCategory === cat ? 'border-osrs-gold/50 bg-osrs-gold/15 text-osrs-gold' : 'border-osrs-border text-gray-500 hover:text-gray-200'}`}
+                                            >
+                                                {cat}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
 
-                                                    {/* Price Grid: START | NOW | GOAL */}
-                                                    <div className="grid grid-cols-[1fr_1.5fr_1fr] gap-0 bg-black/40 rounded border border-osrs-border/30 overflow-hidden">
-                                                        <div className="text-center py-2 bg-black/20 border-r border-osrs-border/20">
-                                                            <p className="text-[8px] text-gray-500 font-bold uppercase tracking-tighter mb-0.5">Start</p>
-                                                            <p className="text-[10px] font-mono text-gray-400" title={alert.initialPrice.toLocaleString()}>{formatCompactGP(alert.initialPrice)}</p>
-                                                        </div>
-                                                        <div className="text-center py-2 px-1 bg-osrs-gold/5">
-                                                            <p className="text-[8px] text-osrs-gold font-bold uppercase tracking-tighter mb-0.5 flex items-center justify-center gap-1">
-                                                                <Clock size={8} /> Now
-                                                            </p>
-                                                            <p className="text-xs font-mono text-white font-bold" title={current?.toLocaleString()}>{current ? formatCompactGP(current) : '...'}</p>
-                                                        </div>
-                                                        <div className="text-center py-2 bg-black/20 border-l border-osrs-border/20">
-                                                            <p className="text-[8px] text-gray-500 font-bold uppercase tracking-tighter mb-0.5">Goal</p>
-                                                            <p className="text-[10px] font-mono text-osrs-gold font-bold" title={alert.targetPrice.toLocaleString()}>{formatCompactGP(alert.targetPrice)}</p>
-                                                        </div>
-                                                    </div>
+                                {/* Alerts List */}
+                                <div className="flex-1 space-y-6 overflow-y-auto p-4 custom-scrollbar">
+                                    {activeAlerts.length === 0 && (
+                                        <p className="py-8 text-center text-sm text-gray-500">
+                                            {searchQuery ? `No watches match “${searchQuery}”.` : 'No active watches. Set one with the bell on any item.'}
+                                        </p>
+                                    )}
 
-                                                    {/* Profit Tracking UI */}
-                                                    {profitStats && (
-                                                        <div className="bg-osrs-panel/60 rounded p-2.5 border border-osrs-gold/10 space-y-1.5 shadow-inner">
-                                                            <div className="flex justify-between items-center">
-                                                                <div className="flex items-center gap-1 text-[9px] text-gray-400 font-bold uppercase tracking-wider">
-                                                                    <Coins size={10} className="text-osrs-gold" />
-                                                                    <span>Live Profit</span>
+                                    {activeAlerts.length > 0 && (
+                                        <div className="space-y-3">
+                                            {activeAlerts.map((alert) => {
+                                                const progress = calculateProgress(alert);
+                                                const current = getCurrentPrice(alert);
+                                                const profitStats = calculateProfit(alert);
+                                                const distance = calculateDistance(alert);
+
+                                                return (
+                                                    <div
+                                                        key={`${alert.id}-${alert.targetPrice}`}
+                                                        className={`card relative overflow-hidden p-3.5 transition-colors ${distance?.isHot ? 'border-osrs-gold/70 shadow-glow' : 'hover:border-osrs-border-strong'}`}
+                                                    >
+                                                        <div className="flex items-start gap-3">
+                                                            <img
+                                                                src={`https://static.runelite.net/cache/item/icon/${alert.id}.png`}
+                                                                alt=""
+                                                                className="mt-0.5 h-8 w-8 shrink-0 object-contain"
+                                                                onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }}
+                                                            />
+                                                            <div className="min-w-0 flex-1">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <p className="truncate text-sm font-semibold text-osrs-text" title={alert.name}>{alert.name}</p>
+                                                                    {alert.isTrackingFlip && <span className="badge bg-osrs-yellow/10 text-osrs-yellow"><DollarSign className="h-2.5 w-2.5" />Flip</span>}
+                                                                    {distance?.isHot && <span className="badge bg-osrs-gold text-[#1d1608]">Near</span>}
                                                                 </div>
-                                                                <span className={`text-xs font-mono font-bold ${profitStats.totalProfit >= 0 ? 'text-green-500' : 'text-red-500'}`}>
-                                                                    {profitStats.totalProfit >= 0 ? '+' : ''}{Math.floor(profitStats.totalProfit).toLocaleString()}
-                                                                </span>
+                                                                <p className="mt-0.5 text-[11px] text-gray-500">
+                                                                    {alert.priceType === 'buy' ? 'Buy price' : 'Sell price'} {alert.condition === 'below' || alert.alertType === AlertType.STOP_LOSS ? '≤' : '≥'} {alert.targetPrice.toLocaleString()}
+                                                                    {distance && (
+                                                                        <span className={`ml-1.5 font-mono ${distance.percentDiff > 0 ? 'text-osrs-green' : 'text-osrs-red'}`}>
+                                                                            {distance.percentDiff > 0 ? '+' : ''}{distance.percentDiff.toFixed(1)}% away
+                                                                        </span>
+                                                                    )}
+                                                                </p>
                                                             </div>
-                                                            <div className="flex justify-between items-center border-t border-osrs-border/10 pt-1.5">
-                                                                <span className="text-[9px] text-gray-500 font-bold">ROI: <span className={profitStats.roi >= 0 ? 'text-green-500/80' : 'text-red-500/80'}>{profitStats.roi.toFixed(1)}%</span></span>
-                                                                <span className="text-[9px] text-gray-600 italic font-mono">B.E. {formatCompactGP(profitStats.breakEven)}</span>
+                                                            <div className="flex shrink-0 items-center gap-0.5">
+                                                                {alert.isTrackingFlip && (
+                                                                    <button
+                                                                        onClick={() => handleMarkAsSold(alert)}
+                                                                        className="rounded-md p-1.5 text-osrs-green hover:bg-osrs-green/10"
+                                                                        title="Mark as sold at the current price"
+                                                                        aria-label="Mark as sold"
+                                                                    >
+                                                                        <ShieldCheck className="h-4 w-4" />
+                                                                    </button>
+                                                                )}
+                                                                <button
+                                                                    onClick={() => removeAlert(alert.id, alert.targetPrice)}
+                                                                    className="rounded-md p-1.5 text-gray-500 hover:bg-osrs-red/10 hover:text-osrs-red"
+                                                                    aria-label="Remove alert"
+                                                                >
+                                                                    <Trash2 className="h-4 w-4" />
+                                                                </button>
                                                             </div>
                                                         </div>
-                                                    )}
 
-                                                    {/* Progress Bar Container */}
-                                                    <div className="space-y-1.5">
-                                                        <div className="h-2 w-full bg-black/60 rounded-full border border-osrs-border relative overflow-hidden">
+                                                        {/* Start → Now → Goal */}
+                                                        <div className="mt-3 grid grid-cols-3 text-center">
+                                                            <div>
+                                                                <p className="text-[9px] uppercase tracking-wider text-gray-500">Start</p>
+                                                                <p className="font-mono text-xs text-gray-400" title={alert.initialPrice.toLocaleString()}>{formatCompactGP(alert.initialPrice)}</p>
+                                                            </div>
+                                                            <div>
+                                                                <p className="text-[9px] uppercase tracking-wider text-osrs-gold">Now</p>
+                                                                <p className="font-mono text-sm font-semibold text-osrs-text" title={current?.toLocaleString()}>{current ? formatCompactGP(current) : '…'}</p>
+                                                            </div>
+                                                            <div>
+                                                                <p className="text-[9px] uppercase tracking-wider text-gray-500">Goal</p>
+                                                                <p className="font-mono text-xs font-semibold text-osrs-gold" title={alert.targetPrice.toLocaleString()}>{formatCompactGP(alert.targetPrice)}</p>
+                                                            </div>
+                                                        </div>
+                                                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-osrs-bg">
                                                             <div
-                                                                className={`h-full transition-all duration-1000 ${alert.condition === 'above' ? 'bg-gradient-to-r from-osrs-gold to-green-500' : 'bg-gradient-to-r from-osrs-gold to-red-500'}`}
+                                                                className={`h-full rounded-full transition-all duration-1000 ${alert.condition === 'below' ? 'bg-gradient-to-r from-osrs-gold to-osrs-red' : 'bg-gradient-to-r from-osrs-gold to-osrs-green'}`}
                                                                 style={{ width: `${progress}%` }}
                                                             />
                                                         </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
 
-                            {/* Triggered Alerts */}
-                            {notifiedAlerts.length > 0 && (
-                                <div className="space-y-3">
-                                    <div className="flex justify-between items-center px-1">
-                                        <p className="text-[10px] text-gray-500 uppercase font-bold tracking-widest">Recently Triggered</p>
-                                        <button onClick={clearNotified} className="text-[9px] text-osrs-orange hover:underline font-bold">Clear</button>
-                                    </div>
-                                    {notifiedAlerts.map((alert, i) => (
-                                        <div key={i} className="bg-black/20 border border-osrs-border/30 p-2 rounded-lg flex justify-between items-center opacity-70 grayscale hover:grayscale-0 transition-all border-l-2 border-l-green-500">
-                                            <div className="flex items-center gap-2">
-                                                <div className="text-green-500"><Bell size={12} className="fill-current" /></div>
-                                                <div>
-                                                    <p className="text-gray-300 font-bold text-[11px] leading-tight">{alert.name}</p>
-                                                    <p className="text-[9px] text-gray-500">{alert.targetPrice.toLocaleString()} GP Hit</p>
-                                                </div>
-                                            </div>
-                                            <button
-                                                onClick={() => removeAlert(alert.id, alert.targetPrice)}
-                                                className="text-gray-600 hover:text-red-400 p-1"
-                                            >
-                                                <X size={12} />
-                                            </button>
+                                                        {/* Live flip P/L */}
+                                                        {profitStats && (
+                                                            <div className="mt-3 flex items-center justify-between rounded-md bg-osrs-bg/60 px-2.5 py-2 text-xs">
+                                                                <span className="flex items-center gap-1.5 text-gray-400"><Coins className="h-3.5 w-3.5 text-osrs-gold" /> If sold now</span>
+                                                                <span className="flex items-center gap-2">
+                                                                    <span className={`font-mono font-semibold ${profitStats.totalProfit >= 0 ? 'text-osrs-green' : 'text-osrs-red'}`}>
+                                                                        {profitStats.totalProfit >= 0 ? '+' : ''}{formatCompactGP(Math.floor(profitStats.totalProfit))}
+                                                                    </span>
+                                                                    <span className="text-gray-600" title="Break-even sell price after tax">B/E {formatCompactGP(profitStats.breakEven)}</span>
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
-                                    ))}
+                                    )}
+
+                                    {/* Triggered Alerts */}
+                                    {notifiedAlerts.length > 0 && (
+                                        <div className="space-y-2">
+                                            <div className="flex items-center justify-between">
+                                                <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Targets hit</p>
+                                                <button onClick={clearNotified} className="text-xs font-semibold text-osrs-orange hover:underline">Clear all</button>
+                                            </div>
+                                            {notifiedAlerts.map((alert) => (
+                                                <div key={`${alert.id}-${alert.targetPrice}`} className="flex items-center justify-between rounded-lg border border-osrs-green/25 bg-osrs-green/5 px-3 py-2">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <Bell className="h-3.5 w-3.5 fill-current text-osrs-green" />
+                                                        <div>
+                                                            <p className="text-xs font-semibold text-gray-200">{alert.name}</p>
+                                                            <p className="font-mono text-[11px] text-gray-500">{alert.targetPrice.toLocaleString()} gp reached</p>
+                                                        </div>
+                                                    </div>
+                                                    <button onClick={() => removeAlert(alert.id, alert.targetPrice)} className="rounded p-1 text-gray-500 hover:text-osrs-red" aria-label="Dismiss">
+                                                        <X className="h-3.5 w-3.5" />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
-                            )}
-                        </div>
-                    </>
-                ) : (
-                    <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-6">
-                        <div className="space-y-4">
-                            <div className="flex justify-between items-end px-1">
-                                <div>
-                                    <p className="text-[10px] text-gray-500 uppercase font-bold tracking-widest">Flip Ledger</p>
-                                    <p className={`text-xl font-fantasy ${sessionProfit >= 0 ? 'text-osrs-gold' : 'text-red-500'}`}>
-                                        {sessionProfit >= 0 ? '+' : ''}{sessionProfit.toLocaleString()}
-                                        <span className="text-xs ml-1">GP</span>
+                            </>
+                        ) : (
+                            <div className="flex-1 space-y-4 overflow-y-auto p-4 custom-scrollbar">
+                                <div className="card flex items-end justify-between p-4">
+                                    <div>
+                                        <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Total profit</p>
+                                        <p className={`font-mono text-2xl font-semibold ${sessionProfit >= 0 ? 'text-osrs-gold' : 'text-osrs-red'}`}>
+                                            {sessionProfit >= 0 ? '+' : ''}{sessionProfit.toLocaleString()}<span className="ml-1 text-xs font-normal text-gray-500">gp</span>
+                                        </p>
+                                    </div>
+                                    {history.length > 0 && (
+                                        <button onClick={clearFlipHistory} className="text-xs font-semibold text-gray-500 hover:text-osrs-red">Reset ledger</button>
+                                    )}
+                                </div>
+
+                                {history.length === 0 ? (
+                                    <p className="py-10 text-center text-sm text-gray-500">
+                                        No completed flips yet. Log a buy when setting an alert, then mark it as sold.
                                     </p>
-                                </div>
-                                <button
-                                    onClick={clearFlipHistory}
-                                    className="p-1 px-2 mb-1 rounded bg-red-500/10 text-red-400 text-[10px] font-bold border border-red-500/20 hover:bg-red-500 hover:text-white transition-all"
-                                >
-                                    RESET
-                                </button>
-                            </div>
-
-                            {history.length === 0 ? (
-                                <div className="text-center py-12 text-gray-600 italic text-xs border-y border-white/5">
-                                    Your flip ledger is currently empty.<br />Log buys and mark them as sold to see metrics!
-                                </div>
-                            ) : (
-                                <div className="space-y-3">
-                                    {history.map((flip, i) => (
-                                        <div key={i} className="bg-osrs-card border border-osrs-border/30 rounded-lg p-4 space-y-3 shadow-md">
-                                            <div className="flex justify-between items-start">
-                                                <div className="flex-1 min-w-0">
-                                                    <p className="text-osrs-yellow font-bold text-sm leading-tight truncate">{flip.name}</p>
-                                                    <div className="flex items-center gap-2 mt-1.5 text-xs text-gray-500 font-mono">
-                                                        <span>{flip.quantity.toLocaleString()} x {flip.purchasePrice.toLocaleString()}</span>
-                                                        <ArrowRight size={10} className="text-gray-700" />
-                                                        <span className="text-white">{flip.sellPrice.toLocaleString()}</span>
-                                                    </div>
-                                                </div>
-                                                <div className="text-right flex-shrink-0">
-                                                    <p className={`text-sm font-bold font-mono ${flip.profit >= 0 ? 'text-green-500' : 'text-red-500'}`}>
-                                                        {flip.profit >= 0 ? '+' : ''}{Math.floor(flip.profit).toLocaleString()}
+                                ) : (
+                                    <ul className="divide-y divide-osrs-border/60 overflow-hidden rounded-lg border border-osrs-border">
+                                        {history.map((flip, i) => (
+                                            <li key={i} className="flex items-center justify-between gap-3 bg-osrs-card px-3.5 py-3">
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-sm font-semibold text-osrs-text">{flip.name}</p>
+                                                    <p className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-gray-500">
+                                                        {flip.quantity.toLocaleString()} × {formatCompactGP(flip.purchasePrice)}
+                                                        <ArrowRight className="h-3 w-3" />
+                                                        <span className="text-gray-300">{formatCompactGP(flip.sellPrice)}</span>
+                                                        <span className="text-gray-600">· {new Date(flip.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                                                     </p>
-                                                    <div className="px-1.5 py-0.5 rounded bg-black/40 border border-osrs-border inline-block mt-1">
-                                                        <p className="text-[10px] text-osrs-orange font-bold font-mono">{flip.roi.toFixed(1)}% ROI</p>
-                                                    </div>
                                                 </div>
-                                            </div>
-                                            <div className="text-[10px] text-gray-500 flex justify-between uppercase font-bold border-t border-osrs-border/20 pt-2">
-                                                <span className="flex items-center gap-1.5">
-                                                    <Clock size={10} />
-                                                    {new Date(flip.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                                </span>
-                                                <span className="text-osrs-gold">Flip Verified</span>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                )}
-
-                <div className="p-3 bg-black/40 border-t border-osrs-gold/20 flex flex-col gap-2">
-                    <div className="flex justify-between items-center">
-                        <div className="flex items-center gap-3">
-                            <div className="flex items-center gap-2">
-                                <div className="animate-pulse w-1.5 h-1.5 bg-green-500 rounded-full" />
-                                <span className="text-[9px] text-gray-400 font-bold uppercase tracking-tighter">GE Stream Connected</span>
+                                                <div className="shrink-0 text-right">
+                                                    <p className={`font-mono text-sm font-semibold ${flip.profit >= 0 ? 'text-osrs-green' : 'text-osrs-red'}`}>
+                                                        {flip.profit >= 0 ? '+' : ''}{formatCompactGP(Math.floor(flip.profit))}
+                                                    </p>
+                                                    <p className="font-mono text-[11px] text-osrs-orange">{flip.roi.toFixed(1)}%</p>
+                                                </div>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
                             </div>
-                            {monitorStatus.lastCheck && (
-                                <div className="flex items-center gap-2 border-l border-white/10 pl-3">
-                                    <div className="relative">
-                                        <Bell className="w-2.5 h-2.5 text-osrs-gold" />
-                                        <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[6px] w-2 h-2 rounded-full flex items-center justify-center font-bold">
-                                            {monitorStatus.activeCount}
-                                        </span>
-                                    </div>
-                                    <span className="text-[9px] text-gray-400 font-bold uppercase tracking-tighter">
-                                        Monitor: {monitorStatus.lastCheck.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                                    </span>
-                                </div>
-                            )}
+                        )}
+
+                        {/* Status footer */}
+                        <div className="flex items-center justify-between border-t border-osrs-border bg-osrs-panel px-4 py-2.5 text-[11px] text-gray-500">
+                            <span className="flex items-center gap-2">
+                                <span className="relative flex h-2 w-2">
+                                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-osrs-green opacity-50" />
+                                    <span className="relative inline-flex h-2 w-2 rounded-full bg-osrs-green" />
+                                </span>
+                                Checking every 60s
+                                {monitorStatus.lastCheck && <span className="font-mono text-gray-400">· {monitorStatus.lastCheck.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>}
+                            </span>
+                            <span className="flex items-center gap-1">
+                                {settings.enableSound ? <Volume2 className="h-3.5 w-3.5 text-osrs-gold" /> : <VolumeX className="h-3.5 w-3.5" />}
+                                {settings.enableSound ? 'Sound on' : 'Muted'}
+                            </span>
                         </div>
-                        <div className="flex items-center gap-1">
-                            {settings.enableSound ? <Volume2 size={10} className="text-osrs-gold" /> : <VolumeX size={10} className="text-gray-400" />}
-                            <span className="text-[8px] text-gray-400 font-bold">{settings.enableSound ? 'SOUND ON' : 'MUTED'}</span>
-                        </div>
-                    </div>
+                    </aside>
                 </div>
-            </div>
-        </div >
+            )}
+        </>
     );
 };
 

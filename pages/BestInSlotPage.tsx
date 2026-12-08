@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Sword, Shield, Calculator, Loader2, Coins, User } from 'lucide-react';
+import { Shield, Calculator, Loader2, Coins, User } from 'lucide-react';
+import PageHeader from '../components/PageHeader';
+import { toolForPath } from '../config/tools';
 import { CombatStyle, BisResult, SlotType, EquipableItem, AttackType, CombatFocus } from '../types';
 import { getPlayerStats, PlayerStats } from '../services/osrs';
 import { calculateBestInSlot } from '../services/bis';
@@ -50,9 +52,9 @@ const SlotDisplay = ({
         <div className="flex flex-col items-center group relative">
             <div
                 onClick={onClick}
-                className={`w-[3.75rem] h-[3.75rem] rounded-lg border-2 flex items-center justify-center mb-0.5 transition-all relative overflow-hidden cursor-pointer hover:brightness-110 active:scale-95 ${item
-                    ? 'bg-osrs-panel border-osrs-gold shadow-[0_0_15px_rgba(255,215,0,0.3)]'
-                    : 'bg-black/20 border-white/10'
+                className={`w-[3.75rem] h-[3.75rem] rounded-xl border flex items-center justify-center mb-0.5 transition-all relative overflow-hidden cursor-pointer hover:brightness-110 active:scale-95 ${item
+                    ? 'bg-osrs-raised border-osrs-gold/70 shadow-glow'
+                    : 'bg-osrs-bg/60 border-osrs-border'
                     }`}>
                 {item ? (
                     <div className="w-full h-full p-0.5 flex items-center justify-center overflow-hidden">
@@ -67,19 +69,19 @@ const SlotDisplay = ({
                 )}
             </div>
 
-            <span className={`text-[10px] font-bold text-center max-w-[100px] truncate px-1 py-0 rounded ${item ? 'bg-black/60 text-white' : 'text-transparent'}`}>
+            <span className={`text-[10px] font-bold text-center max-w-[100px] truncate px-1 py-0 rounded ${item ? 'text-gray-300' : 'text-transparent'}`}>
                 {item ? item.name : 'Empty'}
             </span>
             {item && (
-                <span className="text-[9px] text-yellow-400 font-mono bg-black/80 px-1 py-0 rounded mt-0.5 border border-white/5">
+                <span className="text-[10px] text-osrs-gold font-mono mt-0.5">
                     {item.wiki_price?.toLocaleString()} gp
                 </span>
             )}
 
             {/* HOVER TOOLTIP */}
             {item && (
-                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-48 bg-black/95 border border-osrs-gold rounded p-2 z-[100] hidden group-hover:block pointer-events-none shadow-xl">
-                    <h4 className="text-osrs-gold text-xs font-bold border-b border-white/20 pb-1 mb-1">{item.name}</h4>
+                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-48 bg-osrs-card border border-osrs-border-strong rounded-lg p-2.5 z-[100] hidden group-hover:block pointer-events-none shadow-xl">
+                    <h4 className="text-osrs-gold text-xs font-semibold border-b border-osrs-border pb-1 mb-1">{item.name}</h4>
                     <div className="space-y-0.5 text-[10px]">
                         {Object.entries(item.stats).map(([key, val]) => {
                             // Ensure 'val' is a number and not 0 to prevent React errors and hide empty stats
@@ -95,14 +97,14 @@ const SlotDisplay = ({
                                 .replace('Defence ', 'Def: ');
 
                             return (
-                                <div key={key} className={`flex justify-between ${relevant ? 'text-white font-bold' : 'text-gray-500'}`}>
+                                <div key={key} className={`flex justify-between ${relevant ? 'text-osrs-text font-semibold' : 'text-gray-500'}`}>
                                     <span>{label}</span>
-                                    <span className={val > 0 ? 'text-green-400' : 'text-red-400'}>{val > 0 ? '+' : ''}{val}</span>
+                                    <span className={val > 0 ? 'text-osrs-green' : 'text-osrs-red'}>{val > 0 ? '+' : ''}{val}</span>
                                 </div>
                             );
                         })}
                     </div>
-                    <div className="mt-1 pt-1 border-t border-white/10 text-[9px] text-yellow-500 text-right">
+                    <div className="mt-1 pt-1 border-t border-osrs-border text-[10px] text-osrs-gold text-right">
                         {item.wiki_price === 0 ? 'Unlocked (Free)' : `Price: ${item.wiki_price?.toLocaleString()} gp`}
                     </div>
                 </div>
@@ -113,8 +115,8 @@ const SlotDisplay = ({
 
 const StatRow = ({ label, value, highlight = false }: { label: string, value: string | number, highlight?: boolean }) => (
     <div className="flex justify-between items-center">
-        <span className={`${highlight ? 'text-white font-bold' : 'text-gray-400'}`}>{label}</span>
-        <span className={`font-mono ${highlight ? 'text-osrs-gold font-bold' : 'text-white'}`}>{value}</span>
+        <span className={`${highlight ? 'text-osrs-text font-semibold' : 'text-gray-400'}`}>{label}</span>
+        <span className={`font-mono ${highlight ? 'text-osrs-gold font-semibold' : 'text-gray-200'}`}>{value}</span>
     </div>
 );
 
@@ -263,51 +265,41 @@ const BestInSlotPage: React.FC = () => {
     };
 
     return (
-        <div className="max-w-[1600px] mx-auto p-4 space-y-6 animate-fade-in min-h-screen flex flex-col">
+        <div className="flex flex-col">
             {/* Header */}
-            <div className="bg-osrs-panel border border-osrs-border p-4 rounded-lg shadow-lg relative overflow-hidden shrink-0">
-                <div className="absolute top-0 right-0 p-4 opacity-10">
-                    <Sword size={80} />
-                </div>
-                <h1 className="text-3xl font-fantasy text-osrs-yellow drop-shadow-md mb-1">
-                    Best in Slot Optimizer
-                </h1>
-                <p className="text-osrs-light-gray max-w-2xl text-sm">
-                    Calculate the most efficient gear setup for your budget. Our algorithm finds the best stat upgrades per gold piece spent.
-                </p>
-            </div>
+            <PageHeader tool={toolForPath('/bis')!} />
 
-            <div className="flex flex-col lg:flex-row gap-6 flex-1 min-h-0">
+            <div className="flex flex-col lg:flex-row gap-5 flex-1 min-h-0">
                 {/* Sidebar - Configuration */}
-                <div className="w-full xl:w-80 bg-osrs-panel border border-osrs-border rounded-lg p-5 shadow-lg flex flex-col gap-4 shrink-0 h-fit">
+                <div className="panel trim-gold w-full lg:w-80 p-5 flex flex-col gap-5 shrink-0 h-fit">
                     <div>
-                        <h2 className="text-xl text-osrs-gold font-fantasy text-center tracking-widest uppercase mb-1">Configuration</h2>
+                        <h2 className="section-title mb-3">Configuration</h2>
 
                         {/* Game Mode */}
-                        <div className="flex justify-center gap-2 mb-6">
+                        <div className="segmented mb-5">
                             <button
                                 onClick={() => setIsMembers(false)}
-                                className={`px-3 py-1 text-xs font-bold uppercase border border-black rounded transition-all ${!isMembers ? 'bg-osrs-gold text-black' : 'bg-[#3e362f] text-gray-400'}`}
+                                className={!isMembers ? 'is-active' : ''}
                             >
                                 F2P
                             </button>
                             <button
                                 onClick={() => setIsMembers(true)}
-                                className={`px-3 py-1 text-xs font-bold uppercase border border-black rounded transition-all ${isMembers ? 'bg-osrs-gold text-black' : 'bg-[#3e362f] text-gray-400'}`}
+                                className={isMembers ? 'is-active' : ''}
                             >
                                 Members
                             </button>
                         </div>
 
-                        <div className="border-b border-white/10 mb-4"></div>
+                        
 
-                        <h3 className="text-center text-xs text-osrs-light-gray mb-4 uppercase tracking-wider font-bold">Combat Style</h3>
+                        <p className="label">Combat style</p>
 
 
                         {/* ATTACK */}
                         <div className="mb-4">
-                            <h3 className="text-right text-osrs-lighter-gray font-bold text-sm mb-1 uppercase tracking-wider">Attack</h3>
-                            <div className="flex justify-end gap-2">
+                            <h3 className="text-xs font-medium text-gray-400 mb-1.5">Attack</h3>
+                            <div className="flex gap-2">
                                 {/* Melee Attack Types */}
                                 {[
                                     { type: AttackType.STAB, icon: 'https://static.runelite.net/cache/item/icon/1207.png', label: 'Stab (Dagger)' },
@@ -321,9 +313,9 @@ const BestInSlotPage: React.FC = () => {
                                             setAttackType(opt.type);
                                             setFocus(CombatFocus.OFFENSE);
                                         }}
-                                        className={`w-10 h-10 rounded border transition-all p-1 ${combatStyle === CombatStyle.MELEE && attackType === opt.type && focus === CombatFocus.OFFENSE
-                                            ? 'bg-osrs-gold border-osrs-gold shadow-[0_0_10px_rgba(255,215,0,0.3)]'
-                                            : 'bg-[#3e362f] border-black hover:bg-[#4a4138] hover:border-[#6a5f52] hover:brightness-110'
+                                        className={`w-11 h-11 rounded-lg border transition-all p-1.5 ${combatStyle === CombatStyle.MELEE && attackType === opt.type && focus === CombatFocus.OFFENSE
+                                            ? 'bg-osrs-gold/20 border-osrs-gold shadow-glow'
+                                            : 'bg-osrs-card border-osrs-border hover:border-osrs-border-strong hover:bg-osrs-raised'
                                             }`}
                                         title={`Attack: ${opt.label}`}
                                     >
@@ -334,9 +326,9 @@ const BestInSlotPage: React.FC = () => {
                                 {/* Ranged & Magic Attack */}
                                 <button
                                     onClick={() => { setCombatStyle(CombatStyle.RANGED); setAttackType(AttackType.RANGED); setFocus(CombatFocus.OFFENSE); }}
-                                    className={`w-10 h-10 rounded border transition-all p-1 ${combatStyle === CombatStyle.RANGED && focus === CombatFocus.OFFENSE
-                                        ? 'bg-osrs-gold border-osrs-gold shadow-[0_0_10px_rgba(255,215,0,0.3)]'
-                                        : 'bg-[#3e362f] border-black hover:bg-[#4a4138] hover:border-[#6a5f52] hover:brightness-110'
+                                    className={`w-11 h-11 rounded-lg border transition-all p-1.5 ${combatStyle === CombatStyle.RANGED && focus === CombatFocus.OFFENSE
+                                        ? 'bg-osrs-gold/20 border-osrs-gold shadow-glow'
+                                        : 'bg-osrs-card border-osrs-border hover:border-osrs-border-strong hover:bg-osrs-raised'
                                         }`}
                                     title="Ranged Attack (Bow)"
                                 >
@@ -344,9 +336,9 @@ const BestInSlotPage: React.FC = () => {
                                 </button>
                                 <button
                                     onClick={() => { setCombatStyle(CombatStyle.MAGIC); setAttackType(AttackType.MAGIC); setFocus(CombatFocus.OFFENSE); }}
-                                    className={`w-10 h-10 rounded border transition-all p-1 ${combatStyle === CombatStyle.MAGIC && focus === CombatFocus.OFFENSE
-                                        ? 'bg-osrs-gold border-osrs-gold shadow-[0_0_10px_rgba(255,215,0,0.3)]'
-                                        : 'bg-[#3e362f] border-black hover:bg-[#4a4138] hover:border-[#6a5f52] hover:brightness-110'
+                                    className={`w-11 h-11 rounded-lg border transition-all p-1.5 ${combatStyle === CombatStyle.MAGIC && focus === CombatFocus.OFFENSE
+                                        ? 'bg-osrs-gold/20 border-osrs-gold shadow-glow'
+                                        : 'bg-osrs-card border-osrs-border hover:border-osrs-border-strong hover:bg-osrs-raised'
                                         }`}
                                     title="Magic Attack (Staff)"
                                 >
@@ -357,8 +349,8 @@ const BestInSlotPage: React.FC = () => {
 
                         {/* DEFENCE */}
                         <div className="mb-4">
-                            <h3 className="text-right text-osrs-lighter-gray font-bold text-sm mb-1 uppercase tracking-wider">Defence</h3>
-                            <div className="flex justify-end gap-2">
+                            <h3 className="text-xs font-medium text-gray-400 mb-1.5">Defence</h3>
+                            <div className="flex gap-2">
                                 {[
                                     { type: AttackType.STAB, icon: 'https://static.runelite.net/cache/item/icon/1207.png', label: 'Stab Defence' },
                                     { type: AttackType.SLASH, icon: 'https://static.runelite.net/cache/item/icon/1325.png', label: 'Slash Defence' },
@@ -373,9 +365,9 @@ const BestInSlotPage: React.FC = () => {
                                             // Combat style matters less for defence calculation unless restricting items, default to melee for generic tank
                                             setCombatStyle(CombatStyle.MELEE);
                                         }}
-                                        className={`w-10 h-10 rounded border transition-all p-1 ${focus === CombatFocus.DEFENCE && attackType === opt.type
-                                            ? 'bg-osrs-gold border-osrs-gold shadow-[0_0_10px_rgba(255,215,0,0.3)]'
-                                            : 'bg-[#3e362f] border-black hover:bg-[#4a4138] hover:border-[#6a5f52] hover:brightness-110'
+                                        className={`w-11 h-11 rounded-lg border transition-all p-1.5 ${focus === CombatFocus.DEFENCE && attackType === opt.type
+                                            ? 'bg-osrs-gold/20 border-osrs-gold shadow-glow'
+                                            : 'bg-osrs-card border-osrs-border hover:border-osrs-border-strong hover:bg-osrs-raised'
                                             }`}
                                         title={opt.label}
                                     >
@@ -385,9 +377,9 @@ const BestInSlotPage: React.FC = () => {
 
                                 <button
                                     onClick={() => { setFocus(CombatFocus.DEFENCE); setAttackType(AttackType.RANGED); setCombatStyle(CombatStyle.RANGED); }}
-                                    className={`w-10 h-10 rounded border transition-all p-1 ${focus === CombatFocus.DEFENCE && attackType === AttackType.RANGED
-                                        ? 'bg-osrs-gold border-osrs-gold shadow-[0_0_10px_rgba(255,215,0,0.3)]'
-                                        : 'bg-[#3e362f] border-black hover:bg-[#4a4138] hover:border-[#6a5f52] hover:brightness-110'
+                                    className={`w-11 h-11 rounded-lg border transition-all p-1.5 ${focus === CombatFocus.DEFENCE && attackType === AttackType.RANGED
+                                        ? 'bg-osrs-gold/20 border-osrs-gold shadow-glow'
+                                        : 'bg-osrs-card border-osrs-border hover:border-osrs-border-strong hover:bg-osrs-raised'
                                         }`}
                                     title="Ranged Defence"
                                 >
@@ -396,9 +388,9 @@ const BestInSlotPage: React.FC = () => {
 
                                 <button
                                     onClick={() => { setFocus(CombatFocus.DEFENCE); setAttackType(AttackType.MAGIC); setCombatStyle(CombatStyle.MAGIC); }}
-                                    className={`w-10 h-10 rounded border transition-all p-1 ${focus === CombatFocus.DEFENCE && attackType === AttackType.MAGIC
-                                        ? 'bg-osrs-gold border-osrs-gold shadow-[0_0_10px_rgba(255,215,0,0.3)]'
-                                        : 'bg-[#3e362f] border-black hover:bg-[#4a4138] hover:border-[#6a5f52] hover:brightness-110'
+                                    className={`w-11 h-11 rounded-lg border transition-all p-1.5 ${focus === CombatFocus.DEFENCE && attackType === AttackType.MAGIC
+                                        ? 'bg-osrs-gold/20 border-osrs-gold shadow-glow'
+                                        : 'bg-osrs-card border-osrs-border hover:border-osrs-border-strong hover:bg-osrs-raised'
                                         }`}
                                     title="Magic Defence"
                                 >
@@ -415,20 +407,20 @@ const BestInSlotPage: React.FC = () => {
 
                     {/* Budget */}
                     <div>
-                        <label className="block text-osrs-gold text-xs font-bold mb-1 uppercase tracking-wider">
+                        <label className="label">
                             Budget (GP)
                         </label>
                         <div className="relative">
-                            <span className="absolute left-3 top-2.5 text-osrs-lighter-gray">$</span>
+                            <Coins className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-osrs-gold" />
                             <input
                                 type="text"
                                 value={budgetInput}
                                 onChange={(e) => setBudgetInput(e.target.value)}
                                 placeholder="e.g. 10m, 500k"
-                                className="w-full bg-black/60 border border-osrs-border rounded p-2 pl-7 py-2 text-white font-mono focus:border-osrs-gold outline-none transition-colors"
+                                className="input pl-10 font-mono"
                             />
                         </div>
-                        <div className="flex justify-between gap-1 mt-2">
+                        <div className="mt-2 flex flex-wrap gap-1.5">
                             {[1000000, 10000000, 100000000, 1000000000].map((amt) => (
                                 <button
                                     key={amt}
@@ -436,11 +428,7 @@ const BestInSlotPage: React.FC = () => {
                                         setBudget(amt);
                                         setBudgetInput(amt.toLocaleString());
                                     }}
-                                    className={`px-2 py-1 text-[10px] font-bold uppercase border border-black rounded transition-all
-                                        ${budget === amt
-                                            ? 'bg-osrs-gold text-black border-osrs-gold shadow-[0_0_10px_rgba(255,215,0,0.3)]'
-                                            : 'bg-[#3e362f] text-gray-200 hover:bg-[#4a4138] hover:border-[#6a5f52] hover:brightness-110'
-                                        }`}
+                                    className={`chip ${budget === amt ? 'border-osrs-gold/60 bg-osrs-gold/15 text-osrs-gold' : ''}`}
                                 >
                                     {amt >= 1000000000 ? '1B' : amt >= 1000000 ? `${amt / 1000000}M` : amt}
                                 </button>
@@ -450,7 +438,7 @@ const BestInSlotPage: React.FC = () => {
 
                     {/* Unlocks */}
                     <div>
-                        <label className="block text-osrs-gold text-xs font-bold mb-2 uppercase tracking-wider mt-4">
+                        <label className="label">
                             Unlocks
                         </label>
                         <div className="grid grid-cols-4 gap-2">
@@ -466,16 +454,16 @@ const BestInSlotPage: React.FC = () => {
                                                 setUnlockedItems(prev => [...prev, item.id]);
                                             }
                                         }}
-                                        className={`section-button aspect-square p-1 rounded border transition-all relative group
+                                        className={`aspect-square p-1.5 rounded-lg border transition-all relative group
                                             ${isUnlocked
-                                                ? 'bg-osrs-gold border-osrs-gold'
-                                                : 'bg-[#3e362f] border-black opacity-60 hover:opacity-100'
+                                                ? 'bg-osrs-gold/15 border-osrs-gold/70'
+                                                : 'bg-osrs-card border-osrs-border opacity-50 grayscale hover:opacity-100 hover:grayscale-0'
                                             }`}
                                         title={item.name}
                                     >
                                         <img src={item.icon} alt={item.name} className="w-full h-full object-contain" />
                                         {isUnlocked && (
-                                            <div className="absolute top-0 right-0 w-2.5 h-2.5 bg-green-500 rounded-full border border-black shadow-sm"></div>
+                                            <div className="absolute -top-1 -right-1 w-3 h-3 bg-osrs-green rounded-full border-2 border-osrs-panel"></div>
                                         )}
                                     </button>
                                 );
@@ -485,11 +473,11 @@ const BestInSlotPage: React.FC = () => {
 
                     {/* Username */}
                     <div>
-                        <label className="block text-osrs-gold text-xs font-bold mb-1 uppercase tracking-wider">
-                            Username <span className="text-red-500">*</span>
+                        <label className="label">
+                            Username <span className="text-osrs-red">*</span>
                         </label>
                         <div className="relative">
-                            <User className="absolute left-3 top-2.5 text-osrs-lighter-gray" size={16} />
+                            <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
                             <input
                                 type="text"
                                 value={username}
@@ -498,27 +486,26 @@ const BestInSlotPage: React.FC = () => {
                                     if (error === "Username is required") setError(null);
                                 }}
                                 placeholder="SourCitrix"
-                                className={`w-full bg-black/60 border rounded p-2 pl-9 text-white focus:outline-none transition-colors ${error === "Username is required" ? "border-red-500" : "border-osrs-border focus:border-osrs-gold"
-                                    }`}
+                                className={`input pl-10 ${error === "Username is required" ? "!border-osrs-red" : ""}`}
                             />
                         </div>
                     </div>
 
-                    <div className="mt-auto pt-4">
+                    <div className="pt-1">
                         <button
                             onClick={handleCalculate}
                             disabled={loading}
-                            className={`w-full py-3 bg-green-700 hover:bg-green-600 text-white font-bold rounded flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 ${loading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                            className="btn-primary w-full py-3"
                         >
-                            {loading ? <Loader2 className="animate-spin" /> : <Calculator size={20} />}
-                            Calculate
+                            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Calculator className="h-4 w-4" />}
+                            {loading ? 'Optimizing…' : 'Find best gear'}
                         </button>
                     </div>
 
                     {/* Error Message */}
                     {
                         error && (
-                            <div className="bg-red-900/50 border border-red-500 text-red-200 p-3 rounded text-center text-xs mt-2">
+                            <div className="rounded-lg border border-osrs-red/40 bg-osrs-red/10 p-3 text-center text-xs text-osrs-red">
                                 {error}
                             </div>
                         )
@@ -529,11 +516,11 @@ const BestInSlotPage: React.FC = () => {
                 {
                     !result ? (
                         /* Empty State */
-                        <div className="flex-1 bg-black/20 border border-white/5 rounded-lg p-6 relative flex flex-col items-center justify-center min-h-[500px]">
-                            <div className="text-center space-y-4 opacity-50">
-                                <Shield size={64} className="mx-auto text-gray-600" />
-                                <h3 className="text-xl font-fantasy text-gray-400">Ready to Optimize</h3>
-                                <p className="max-w-md mx-auto text-gray-500">
+                        <div className="flex-1 rounded-2xl border border-dashed border-osrs-border-strong bg-osrs-panel/40 p-6 relative flex flex-col items-center justify-center min-h-[420px]">
+                            <div className="text-center space-y-3">
+                                <Shield size={48} className="mx-auto text-osrs-red/70" />
+                                <h3 className="font-fantasy text-xl font-semibold tracking-wide text-osrs-text">Ready to optimize</h3>
+                                <p className="max-w-md mx-auto text-sm text-gray-500">
                                     Configure your combat style and budget on the left, then click Calculate to see the best possible gear setup.
                                 </p>
                             </div>
@@ -541,8 +528,8 @@ const BestInSlotPage: React.FC = () => {
                     ) : (
                         <>
                             {/* Middle: Recommended Setup */}
-                            <div className="flex-1 bg-black/40 border border-osrs-border rounded-lg p-4 backdrop-blur-sm flex flex-col animate-fade-in-up min-w-[320px]">
-                                <h2 className="text-osrs-gold font-fantasy text-xl border-b border-osrs-border/30 pb-2 mb-4 text-center">
+                            <div className="panel flex-1 p-5 flex flex-col animate-fade-in-up min-w-0 lg:min-w-[320px]">
+                                <h2 className="section-title border-b border-osrs-border pb-3 mb-4 text-center">
                                     Recommended Setup
                                 </h2>
                                 <div className="flex-1 flex items-center justify-center">
@@ -574,29 +561,29 @@ const BestInSlotPage: React.FC = () => {
                             </div>
 
                             {/* Right: Stats & Breakdown */}
-                            <div className="w-full xl:w-80 space-y-4 shrink-0 animate-fade-in-right">
+                            <div className="w-full lg:w-80 space-y-4 shrink-0 animate-fade-in-right">
                                 {/* Cost Summary */}
-                                <div className="bg-osrs-panel border border-osrs-border rounded-lg p-5 shadow-lg">
-                                    <h3 className="text-osrs-gold font-bold uppercase tracking-wider text-xs mb-4 border-b border-osrs-border/30 pb-2 flex items-center justify-between">
+                                <div className="panel p-5">
+                                    <h3 className="label !mb-4 border-b border-osrs-border pb-2 flex items-center justify-between">
                                         <span>Investment</span>
-                                        <span className="text-green-400">{((result.totalCost / (result.totalCost + result.remainingBudget)) * 100).toFixed(0)}% Utilized</span>
+                                        <span className="text-osrs-green normal-case tracking-normal">{((result.totalCost / (result.totalCost + result.remainingBudget)) * 100).toFixed(0)}% Utilized</span>
                                     </h3>
                                     <div className="space-y-3">
                                         <div className="flex justify-between items-center">
                                             <span className="text-gray-400 text-sm">Spent</span>
-                                            <span className="text-lg text-yellow-400 font-mono font-bold">
+                                            <span className="text-lg text-osrs-gold font-mono font-semibold">
                                                 {formatNumber(result.totalCost)}
                                             </span>
                                         </div>
                                         <div className="flex justify-between items-center">
                                             <span className="text-gray-400 text-sm">Remaining</span>
-                                            <span className="text-green-400 font-mono">
+                                            <span className="text-osrs-green font-mono">
                                                 {formatNumber(result.remainingBudget)}
                                             </span>
                                         </div>
-                                        <div className="h-1.5 bg-black rounded-full overflow-hidden mt-2 border border-white/10">
+                                        <div className="h-1.5 bg-osrs-bg rounded-full overflow-hidden mt-2">
                                             <div
-                                                className="h-full bg-gradient-to-r from-yellow-600 to-yellow-400 transition-all duration-1000"
+                                                className="h-full bg-gradient-to-r from-osrs-orange to-osrs-gold transition-all duration-1000"
                                                 style={{ width: `${Math.min(100, (result.totalCost / (result.totalCost + result.remainingBudget)) * 100)}%` }}
                                             />
                                         </div>
@@ -604,12 +591,12 @@ const BestInSlotPage: React.FC = () => {
                                 </div>
 
                                 {/* Stats Summary */}
-                                <div className="bg-osrs-panel border border-osrs-border rounded-lg p-4 shadow-lg flex flex-col gap-4">
+                                <div className="panel p-5 flex flex-col gap-4">
                                     {/* Header */}
-                                    <h3 className="text-osrs-gold font-bold uppercase tracking-wider text-xs border-b border-osrs-border/30 pb-2 flex justify-between items-center">
+                                    <h3 className="label !mb-0 border-b border-osrs-border pb-2 flex justify-between items-center">
                                         <span>Combat Stats</span>
                                         {result.maxHit > 0 && (
-                                            <span className="text-osrs-orange text-[10px] bg-red-900/40 px-2 py-0.5 rounded border border-red-500/30 font-mono">
+                                            <span className="badge bg-osrs-orange/10 text-osrs-orange font-mono">
                                                 Max Hit: {result.maxHit}
                                             </span>
                                         )}
@@ -617,7 +604,7 @@ const BestInSlotPage: React.FC = () => {
 
                                     {/* Attack Bonuses */}
                                     <div>
-                                        <h4 className="text-osrs-lighter-gray text-[10px] uppercase font-bold mb-1 tracking-wide">Attack Bonuses</h4>
+                                        <h4 className="text-[11px] font-medium text-gray-500 mb-1.5">Attack Bonuses</h4>
                                         <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
                                             <StatRow label="Stab" value={result.totalStats.attack_stab} highlight={attackType === AttackType.STAB} />
                                             <StatRow label="Slash" value={result.totalStats.attack_slash} highlight={attackType === AttackType.SLASH} />
@@ -629,7 +616,7 @@ const BestInSlotPage: React.FC = () => {
 
                                     {/* Defence Bonuses */}
                                     <div>
-                                        <h4 className="text-osrs-lighter-gray text-[10px] uppercase font-bold mb-1 tracking-wide">Defence Bonuses</h4>
+                                        <h4 className="text-[11px] font-medium text-gray-500 mb-1.5">Defence Bonuses</h4>
                                         <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
                                             <StatRow label="Stab" value={result.totalStats.defence_stab} highlight={focus === CombatFocus.DEFENCE} />
                                             <StatRow label="Slash" value={result.totalStats.defence_slash} highlight={focus === CombatFocus.DEFENCE} />
@@ -641,7 +628,7 @@ const BestInSlotPage: React.FC = () => {
 
                                     {/* Other Bonuses */}
                                     <div>
-                                        <h4 className="text-osrs-lighter-gray text-[10px] uppercase font-bold mb-1 tracking-wide">Other Bonuses</h4>
+                                        <h4 className="text-[11px] font-medium text-gray-500 mb-1.5">Other Bonuses</h4>
                                         <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
                                             <StatRow label="Melee Str" value={result.totalStats.melee_strength} highlight={combatStyle === CombatStyle.MELEE} />
                                             <StatRow label="Ranged Str" value={result.totalStats.ranged_strength} highlight={combatStyle === CombatStyle.RANGED} />
