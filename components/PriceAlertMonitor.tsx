@@ -1,13 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import { getAlerts, markAsNotified, sendNotification, updateAlertSparkline } from '../services/alerts';
+import React, { useEffect, useRef, useState } from 'react';
+import { getAlerts, getAlertLivePrice, markAsNotified, sendNotification, updateAlertSparklines } from '../services/alerts';
 import { fetchLatestPrices } from '../services/market';
 import { Bell } from 'lucide-react';
 import { AlertType } from '../types';
+
+const CHECK_INTERVAL_MS = 60000;
+const ALERTS_STORAGE_KEY = 'osrs_price_alerts';
 
 const PriceAlertMonitor: React.FC = () => {
     const [activeCount, setActiveCount] = useState(0);
     const [lastCheck, setLastCheck] = useState<Date | null>(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const checkInFlight = useRef(false);
+    const knownActiveCount = useRef(0);
 
     // Broadcast status whenever it changes
     useEffect(() => {
@@ -16,82 +21,93 @@ const PriceAlertMonitor: React.FC = () => {
         }));
     }, [activeCount, lastCheck]);
 
-    const checkPrices = async () => {
-        const alerts = getAlerts().filter(a => !a.isNotified);
-        if (alerts.length === 0) {
-            setActiveCount(0);
-            return;
-        }
+    useEffect(() => {
+        const countActive = () => {
+            const count = getAlerts().filter(a => !a.isNotified).length;
+            setActiveCount(count);
+            return count;
+        };
 
-        setActiveCount(alerts.length);
-        setLastCheck(new Date());
+        const checkPrices = async () => {
+            if (checkInFlight.current) return;
+            const alerts = getAlerts().filter(a => !a.isNotified);
+            knownActiveCount.current = alerts.length;
+            setActiveCount(alerts.length);
+            if (alerts.length === 0) return;
 
-        try {
-            const pricesResponse = await fetchLatestPrices();
-            const prices = pricesResponse.data;
+            checkInFlight.current = true;
+            setLastCheck(new Date());
 
-            // Broadcast current prices for the sidebar to use
-            window.dispatchEvent(new CustomEvent('priceUpdate', { detail: prices }));
+            try {
+                const pricesResponse = await fetchLatestPrices();
+                const prices = pricesResponse.data;
 
-            alerts.forEach(alert => {
-                const itemPrice = prices[alert.id];
-                if (!itemPrice) return;
+                // Broadcast current prices for the sidebar to use
+                window.dispatchEvent(new CustomEvent('priceUpdate', { detail: prices }));
 
-                // Update sparkline data
-                const livePrice = alert.priceType === 'buy' ? itemPrice.high : itemPrice.low;
-                if (livePrice) {
-                    updateAlertSparkline(alert.id, livePrice);
-                }
+                const sparklinePrices: Record<number, number> = {};
+                const triggered: Array<{ alert: typeof alerts[number]; price: number }> = [];
 
-                // For Buy alerts, we check the 'high' price (what users are buying at)
-                // For Sell alerts, we check the 'low' price (what users are selling at)
-                const currentPrice = alert.priceType === 'buy' ? itemPrice.high : itemPrice.low;
+                alerts.forEach(alert => {
+                    const currentPrice = getAlertLivePrice(alert, prices[alert.id]);
+                    if (!currentPrice) return;
+                    sparklinePrices[alert.id] = currentPrice;
 
-                if (!currentPrice) return;
+                    const isTriggered = alert.alertType === AlertType.STOP_LOSS
+                        // Stop loss is "below or equal" for a long position
+                        ? currentPrice <= alert.targetPrice
+                        : (alert.condition === 'above' && currentPrice >= alert.targetPrice) ||
+                          (alert.condition === 'below' && currentPrice <= alert.targetPrice);
 
-                let triggered = false;
+                    if (isTriggered) triggered.push({ alert, price: currentPrice });
+                });
 
-                // Advanced Logic based on AlertType
-                if (alert.alertType === AlertType.STOP_LOSS) {
-                    // Stop loss is usually "Below or Equal" for a long position (selling)
-                    if (currentPrice <= alert.targetPrice) triggered = true;
-                } else {
-                    // Standard Price Level logic
-                    if (alert.condition === 'above' && currentPrice >= alert.targetPrice) triggered = true;
-                    else if (alert.condition === 'below' && currentPrice <= alert.targetPrice) triggered = true;
-                }
+                // One save for all sparklines. Saving fires 'priceAlertsUpdated', which
+                // only recounts alerts below, so it cannot start another check.
+                updateAlertSparklines(sparklinePrices);
 
-                if (triggered) {
+                triggered.forEach(({ alert, price }) => {
                     const alertTitle = alert.alertType === AlertType.STOP_LOSS ? '🚨 STOP LOSS TRIGGERED!' : 'Target Price Met!';
                     sendNotification(
                         alertTitle,
-                        `${alert.name} (${alert.priceType}) is now ${currentPrice.toLocaleString()} GP (Target: ${alert.targetPrice.toLocaleString()})`
+                        `${alert.name} (${alert.priceType}) is now ${price.toLocaleString()} GP (Target: ${alert.targetPrice.toLocaleString()})`
                     );
                     markAsNotified(alert.id, alert.targetPrice);
-                }
-            });
-        } catch (error) {
-            console.error('Failed to check prices for alerts:', error);
-        }
-    };
+                });
+                knownActiveCount.current = countActive();
+            } catch (error) {
+                console.error('Failed to check prices for alerts:', error);
+            } finally {
+                checkInFlight.current = false;
+            }
+        };
 
-    useEffect(() => {
-        // Initial check
+        // Alerts changed (added, removed, notified, sparkline saved). Only fetch
+        // prices when a new alert appeared; otherwise just update the count.
+        const handleAlertsUpdated = () => {
+            const count = countActive();
+            const hasNewAlert = count > knownActiveCount.current;
+            knownActiveCount.current = count;
+            if (hasNewAlert) checkPrices();
+        };
+
+        // Custom events don't cross tabs; the storage event does.
+        const handleStorage = (e: StorageEvent) => {
+            if (e.key === ALERTS_STORAGE_KEY) handleAlertsUpdated();
+        };
+
+        const handleSidebarState = (e: Event) => setIsSidebarOpen((e as CustomEvent).detail.isOpen);
+
         checkPrices();
-
-        // Check every 60 seconds
-        const interval = setInterval(checkPrices, 60000);
-
-        // Listen for updates from other tabs/components
-        window.addEventListener('priceAlertsUpdated', checkPrices);
-
-        // Listen for sidebar toggle to hide floating UI
-        const handleSidebarState = (e: any) => setIsSidebarOpen(e.detail.isOpen);
+        const interval = setInterval(checkPrices, CHECK_INTERVAL_MS);
+        window.addEventListener('priceAlertsUpdated', handleAlertsUpdated);
+        window.addEventListener('storage', handleStorage);
         window.addEventListener('sidebarState', handleSidebarState);
 
         return () => {
             clearInterval(interval);
-            window.removeEventListener('priceAlertsUpdated', checkPrices);
+            window.removeEventListener('priceAlertsUpdated', handleAlertsUpdated);
+            window.removeEventListener('storage', handleStorage);
             window.removeEventListener('sidebarState', handleSidebarState);
         };
     }, []);

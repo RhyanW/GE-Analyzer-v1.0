@@ -1,76 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React from 'react';
 import FlipForm from '../components/FlipForm';
 import ResultsDisplay from '../components/ResultsDisplay';
-import { analyzeMarket } from '../services/market';
-import { FlipSettings, MarketResponseData, StrategyType } from '../types';
+import { useMarketAnalysis } from '../hooks/useMarketAnalysis';
+import { StrategyType } from '../types';
 import { Activity } from 'lucide-react';
 
 const GEFlipperPage: React.FC = () => {
-    const navigate = useNavigate();
-
-    const [loading, setLoading] = useState(false);
-    const [isRefreshing, setIsRefreshing] = useState(false);
-    const [data, setData] = useState<MarketResponseData | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const [lastStrategy, setLastStrategy] = useState<StrategyType>(StrategyType.FLIPPING);
-    const [currentSettings, setCurrentSettings] = useState<FlipSettings | null>(null);
-    const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-
-    // Auto-refresh is always on (5 minutes)
-    const autoRefresh = true;
-
-    const handleSearch = async (settings: FlipSettings) => {
-        // If Player Lookup is selected, redirect to Skill Analyzer
-        if (settings.strategy === StrategyType.PLAYER_LOOKUP) {
-            navigate('/skills', { state: { username: settings.username } });
-            return;
-        }
-
-        setLoading(true);
-        setError(null);
-        setLastStrategy(settings.strategy);
-        setCurrentSettings(settings);
-        setLastUpdated(null);
-        setData(null);
-
-        try {
-            const marketResult = await analyzeMarket(settings);
-            setData(marketResult);
-            setLastUpdated(new Date());
-        } catch (err: any) {
-            console.error("Error during search:", err);
-            setError(err.message || "Failed to fetch market data.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    // Auto Refresh Effect
-    useEffect(() => {
-        let intervalId: ReturnType<typeof setInterval>;
-
-        if (autoRefresh && currentSettings && !loading) {
-            intervalId = setInterval(async () => {
-                setIsRefreshing(true);
-                try {
-                    const result = await analyzeMarket(currentSettings);
-                    setData(result);
-                    setLastUpdated(new Date());
-                } catch (err) {
-                    console.error("Auto-refresh failed:", err);
-                } finally {
-                    setIsRefreshing(false);
-                }
-            }, 300000); // 5 minutes
-        }
-
-        return () => {
-            if (intervalId) clearInterval(intervalId);
-        };
-    }, [autoRefresh, currentSettings, loading]);
-
-    const isBusy = isRefreshing || (loading && !!data);
+    const { search, data, error, loading, isRefreshing, lastUpdated, isBusy } = useMarketAnalysis();
 
     return (
         <div className="animate-fade-in w-full max-w-7xl mx-auto">
@@ -80,7 +16,7 @@ const GEFlipperPage: React.FC = () => {
             </div>
 
             <FlipForm
-                onSearch={handleSearch}
+                onSearch={search}
                 isLoading={loading || isRefreshing}
                 hideStrategySelector={true}
                 initialStrategy={StrategyType.FLIPPING}
@@ -105,11 +41,11 @@ const GEFlipperPage: React.FC = () => {
             {data && (
                 <ResultsDisplay
                     data={data}
-                    strategy={lastStrategy}
+                    strategy={StrategyType.FLIPPING}
                     isRefreshing={isBusy}
-                    autoRefresh={autoRefresh}
+                    autoRefresh={true}
                     lastUpdated={lastUpdated}
-                    playerStats={null} // Flipper page doesn't show inline stats anymore
+                    playerStats={null}
                 />
             )}
         </div>

@@ -29,8 +29,8 @@ A powerful, modern web application for identifying profitable flipping and high 
 
 1.  Clone the repository:
     ```bash
-    git clone https://github.com/yourusername/grand-exchange-analyzer.git
-    cd grand-exchange-analyzer
+    git clone https://github.com/RhyanW/GE-Analyzer-v1.0.git
+    cd GE-Analyzer-v1.0
     ```
 
 2.  Install dependencies:
@@ -63,6 +63,7 @@ This application is designed to be hosted as a static site. It comes pre-configu
 -   **Styling**: [Tailwind CSS](https://tailwindcss.com/)
 -   **Icons**: [Lucide React](https://lucide.dev/)
 -   **Data Source**: [OSRS Wiki Real-time Prices API](https://oldschool.runescape.wiki/w/RuneScape:Real-time_Prices)
+-   **Player Stats**: [Wise Old Man API](https://docs.wiseoldman.net/), falling back to the official hiscores via a CORS proxy
 
 ## 🤝 Contributing
 

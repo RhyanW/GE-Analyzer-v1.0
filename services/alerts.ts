@@ -1,4 +1,4 @@
-import { PriceAlert, AlertType, AlertCategory, CompletedFlip } from '../types';
+import { PriceAlert, CompletedFlip, WikiPriceData } from '../types';
 
 const STORAGE_KEY = 'osrs_price_alerts';
 const SETTINGS_KEY = 'osrs_alert_settings';
@@ -40,11 +40,22 @@ export const addAlert = (alert: Omit<PriceAlert, 'createdAt' | 'isNotified'>) =>
     saveAlerts([...alerts, newAlert]);
 };
 
-export const updateAlertSparkline = (itemId: number, price: number) => {
+/**
+ * The live price an alert watches. This matches how prices are shown in the results:
+ * "buy" is the Wiki `low` price (where buy offers fill) and "sell" is the `high` price.
+ */
+export const getAlertLivePrice = (alert: Pick<PriceAlert, 'priceType'>, priceData?: WikiPriceData): number | null => {
+    if (!priceData) return null;
+    return (alert.priceType === 'buy' ? priceData.low : priceData.high) || null;
+};
+
+/** Appends the latest price to each active alert's sparkline and saves once. */
+export const updateAlertSparklines = (latestPrices: Record<number, number>) => {
     const alerts = getAlerts();
     let changed = false;
     alerts.forEach(a => {
-        if (a.id === itemId && !a.isNotified) {
+        const price = latestPrices[a.id];
+        if (price && !a.isNotified) {
             if (!a.sparklineData) a.sparklineData = [];
             a.sparklineData.push(price);
             if (a.sparklineData.length > 20) a.sparklineData.shift();
@@ -105,7 +116,7 @@ export const requestNotificationPermission = async (): Promise<boolean> => {
 export const sendNotification = (title: string, body: string) => {
     const settings = getAlertSettings();
 
-    if (Notification.permission === 'granted') {
+    if ('Notification' in window && Notification.permission === 'granted') {
         new Notification(title, {
             body,
             icon: 'https://oldschool.runescape.wiki/images/Bank_interface.png'
@@ -121,11 +132,29 @@ export const sendNotification = (title: string, body: string) => {
     }
 };
 
+let audioContext: AudioContext | null = null;
+
+/** Plays a short two-note chime generated with the Web Audio API (no external sound file). */
 const playTriggerSound = () => {
-    // OSRS GE sound or similar chime
-    const audio = new Audio('https://www.soundboard.com/handler/DownLoadTrack.ashx?cliptoken=35064_1603593'); // GE Pin Entry or similar chime
-    audio.volume = 0.5;
-    audio.play().catch(e => console.error("Sound play failed:", e));
+    try {
+        audioContext ??= new AudioContext();
+        const ctx = audioContext;
+        [880, 1320].forEach((frequency, i) => {
+            const start = ctx.currentTime + i * 0.15;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = frequency;
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
+            osc.connect(gain).connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.32);
+        });
+    } catch (e) {
+        console.error("Sound play failed:", e);
+    }
 };
 
 const triggerWebhook = async (url: string, title: string, body: string) => {

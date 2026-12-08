@@ -1,12 +1,7 @@
+import { fetchJson } from "./http";
+import { calculateGeTax } from "../utils/tax";
 import { FlipSettings, MarketResponseData, ParsedItem, StrategyType, WikiItemMapping, WikiLatestResponse, MembershipStatus, RiskLevel } from "../types";
 
-
-const PROXIES = [
-  'https://api.codetabs.com/v1/proxy?quest=',
-  'https://thingproxy.freeboard.io/fetch/',
-  'https://api.allorigins.win/get?url=',
-  'https://corsproxy.io/?'
-];
 
 const MAPPING_URL = 'https://prices.runescape.wiki/api/v1/osrs/mapping';
 const LATEST_PRICES_URL = 'https://prices.runescape.wiki/api/v1/osrs/latest';
@@ -17,51 +12,12 @@ const NATURE_RUNE_ID = 561;
 let mappingCache: WikiItemMapping[] | null = null;
 
 /**
- * Helper to fetch data with fallback proxies
- */
-const fetchWithFallback = async (targetUrl: string, expectText: boolean = false): Promise<any> => {
-  let lastError;
-
-  for (const proxy of PROXIES) {
-    try {
-      const proxyUrl = `${proxy}${encodeURIComponent(targetUrl)}`;
-      const response = await fetch(proxyUrl);
-
-      if (response.ok) {
-        const data = await response.json();
-
-        // Handle allorigins specific response structure
-        if (proxy.includes('allorigins') && data.contents) {
-          if (expectText) {
-            return data.contents;
-          }
-          // Try to parse the contents as JSON if we expect an object
-          try {
-            return JSON.parse(data.contents);
-          } catch (e) {
-            console.warn(`Failed to parse allorigins JSON for ${targetUrl}:`, e);
-            throw new Error("Invalid JSON from allorigins"); // Throw to trigger catch block and try next proxy
-          }
-        }
-
-        return data;
-      }
-    } catch (err) {
-      console.warn(`Proxy failed: ${proxy}`, err);
-      lastError = err;
-    }
-  }
-
-  throw lastError || new Error(`Failed to fetch data from ${targetUrl} after trying all proxies.`);
-};
-
-/**
  * Fetches static item data (IDs, names, limits, alch values)
  */
 export const fetchItemMapping = async (): Promise<WikiItemMapping[]> => {
   if (mappingCache) return mappingCache;
   try {
-    const data = await fetchWithFallback(MAPPING_URL);
+    const data = await fetchJson<WikiItemMapping[]>(MAPPING_URL);
     mappingCache = data;
     return data;
   } catch (error) {
@@ -75,7 +31,7 @@ export const fetchItemMapping = async (): Promise<WikiItemMapping[]> => {
  */
 export const fetchLatestPrices = async (): Promise<WikiLatestResponse> => {
   try {
-    return await fetchWithFallback(LATEST_PRICES_URL);
+    return await fetchJson<WikiLatestResponse>(LATEST_PRICES_URL);
   } catch (error) {
     console.error("Price fetch error:", error);
     throw new Error("Could not load real-time prices.");
@@ -87,7 +43,7 @@ export const fetchLatestPrices = async (): Promise<WikiLatestResponse> => {
  */
 const fetch24hVolume = async (): Promise<any> => {
   try {
-    return await fetchWithFallback(VOLUME_24H_URL);
+    return await fetchJson(VOLUME_24H_URL);
   } catch (error) {
     console.error("Volume fetch error:", error);
     return { data: {} }; // Return empty data on failure so app doesn't crash
@@ -144,9 +100,9 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
     if (!isSpecificItemSearch && !item.limit) continue;
 
     // Filter: Price Age (Data Freshness)
-    // Ignore prices older than 1 hour (3600 seconds) unless searching
+    // Ignore prices older than 12 hours unless searching
     const now = Math.floor(Date.now() / 1000);
-    const MAX_AGE = 43200; // 12 hours (much more relaxed for general analyzer)
+    const MAX_AGE = 43200; // 12 hours
 
     // If not searching, strictly enforce data freshness
     if (!isSpecificItemSearch && priceData) {
@@ -184,21 +140,17 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
 
       const cost = buyPrice + natureRunePrice;
       profit = sellPrice - cost;
-      roi = (profit / cost) * 100;
+      roi = cost > 0 ? (profit / cost) * 100 : 0;
 
     } else {
       // FLIPPING STRATEGY
       buyPrice = currentBuyPrice;
       sellPrice = currentSellPrice;
 
-      // GE Tax: 2% capped at 5M, exempt if < 50 GP
-      let tax = 0;
-      if (sellPrice >= 50) {
-        tax = Math.min(Math.floor(sellPrice * 0.02), 5000000);
-      }
+      const tax = calculateGeTax(sellPrice);
 
       profit = (sellPrice - buyPrice) - tax;
-      roi = (profit / buyPrice) * 100;
+      roi = buyPrice > 0 ? (profit / buyPrice) * 100 : 0;
 
       // Filter: Suspicious Spread (Scam/Manipulation Protection)
       // If sell price is > 3x buy price, it's likely a scam or dead item
@@ -209,7 +161,7 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
     if (!isSpecificItemSearch && profit <= 0) continue;
 
     // Filter: Minimum ROI (relaxed for specific item searches)
-    // Ignore items with < 1% ROI (unless High Alch, where volume matters more)
+    // Ignore items with < 0.5% ROI (unless High Alch, where volume matters more)
     if (!isSpecificItemSearch && settings.strategy === StrategyType.FLIPPING && roi < 0.5) continue;
 
     // Get Volume
@@ -255,19 +207,20 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
 
     // Budget Constraint: How many can we afford to buy?
     // If budget is 0 (no limit set), maxBuyable is Infinity
-    const maxBuyableTotal = settings.budget > 0 ? Math.floor(settings.budget / buyPrice) : Infinity;
+    const maxBuyableTotal = settings.budget > 0 && buyPrice > 0 ? Math.floor(settings.budget / buyPrice) : Infinity;
 
     // Effective Hourly Limit: Min of (Market Rate, GE Limit, Budget Capacity)
     // We assume you can turn over your budget once per hour as a baseline for "Hourly Profit"
     // This prevents showing 100M/hr profit on a 10M budget
     const actualHourlyRate = Math.min(effectiveRate, geLimitHourly, maxBuyableTotal);
 
-    const hourlyProfit = profit * actualHourlyRate;
+    const hourlyProfit = Number.isFinite(actualHourlyRate) ? profit * actualHourlyRate : 0;
 
     // Potential Profit per 4h window (capped by budget)
-    // Use Infinity (maxBuyableTotal) if limit is undefined (-1)
+    // Items with no known limit and no budget cap have no meaningful upper bound, so report 0
     const effectiveLimit = (!item.limit) ? Infinity : item.limit;
-    const potentialProfit = profit * Math.min(effectiveLimit, maxBuyableTotal);
+    const maxUnits = Math.min(effectiveLimit, maxBuyableTotal);
+    const potentialProfit = Number.isFinite(maxUnits) ? profit * maxUnits : 0;
 
     // Add to candidates
     candidates.push({
@@ -286,6 +239,8 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
       buyRate,
       sellRate,
       guidePrice: item.value, // Wiki mapping provides this as 'value'
+      marketLow: currentBuyPrice,
+      marketHigh: currentSellPrice,
       trend: calculateTrend(currentBuyPrice, currentSellPrice, volData),
       description: generateDescription(item, profit, roi, settings.strategy, volume24h)
     });
@@ -299,7 +254,10 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
   const topResults = candidates.slice(0, settings.resultCount);
 
   // 5. Generate Text Summary
-  const summary = `Analyzed **${mapping.length}** items. Found **${candidates.length}** profitable opportunities based on your budget of ${settings.budget.toLocaleString()} GP. Top recommendation: **${topResults[0]?.name || 'None'}**.`;
+  const isSearch = !!settings.itemName && settings.itemName.trim() !== "";
+  const summary = isSearch
+    ? `Analyzed ${mapping.length.toLocaleString()} items. Found ${candidates.length} matching "${settings.itemName!.trim()}".`
+    : `Analyzed ${mapping.length.toLocaleString()} items. Found ${candidates.length} profitable opportunities based on your budget of ${settings.budget.toLocaleString()} GP. Top recommendation: ${topResults[0]?.name || 'None'}.`;
 
   return {
     text: summary,

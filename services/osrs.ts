@@ -1,24 +1,13 @@
-import { PriceHistoryPoint } from '../types';
+import { PlayerStats, PriceHistoryPoint } from '../types';
+import { fetchJson, fetchTextViaProxy } from './http';
 
 /**
  * Service to interact with OSRS HiScores and calculate XP.
- * Uses CORS proxies to bypass restrictions for the client-side demo.
+ * Stats come from Wise Old Man (CORS-enabled), falling back to the Jagex hiscores via a proxy.
  */
 
-export interface PlayerStats {
-  magic: {
-    rank: number;
-    level: number;
-    xp: number;
-  };
-  sailing?: {
-    rank: number;
-    level: number;
-    xp: number;
-  };
-}
+export type { PlayerStats };
 
-// Cumulative XP required for each level (1-99+)
 // Cumulative XP required for each level (1-99+)
 export const XP_TABLE = [
   0, 0, 83, 174, 276, 388, 512, 650, 801, 969, 1154, 1358, 1584, 1833, 2107, 2411, 2746, 3115, 3523,
@@ -69,149 +58,105 @@ export const calculateCombatLevel = (stats: any): number => {
   return finalCombat;
 };
 
-/**
- * Parses the CSV response from OSRS API
- */
-const parseStatsCsv = (csv: string): PlayerStats => {
-  const lines = csv.split('\n');
-  if (lines.length < 24) {
-    throw new Error("Invalid response format from OSRS API");
-  }
+type SkillEntry = { rank: number; level: number; xp: number };
 
-  const SKILLS = [
-    'overall', 'attack', 'defence', 'strength', 'hitpoints',
-    'ranged', 'prayer', 'magic', 'cooking', 'woodcutting',
-    'fletching', 'fishing', 'firemaking', 'crafting', 'smithing',
-    'mining', 'herblore', 'agility', 'thieving', 'slayer',
-    'farming', 'runecraft', 'hunter', 'construction', 'sailing'
-  ];
+const SKILLS = [
+  'overall', 'attack', 'defence', 'strength', 'hitpoints',
+  'ranged', 'prayer', 'magic', 'cooking', 'woodcutting',
+  'fletching', 'fishing', 'firemaking', 'crafting', 'smithing',
+  'mining', 'herblore', 'agility', 'thieving', 'slayer',
+  'farming', 'runecraft', 'hunter', 'construction', 'sailing'
+];
 
-  const stats: any = {};
-
-  SKILLS.forEach((skill, index) => {
-    const line = lines[index];
-    if (!line) return;
-
-    const parts = line.split(',');
-    if (parts.length >= 3) {
-      const [rank, level, xp] = parts.map(val => parseInt(val, 10));
-      stats[skill] = {
-        rank,
-        level: level === -1 ? 1 : level, // Handle unranked
-        xp: xp === -1 ? 0 : xp
-      };
-    }
-  });
-
+const withCombat = (stats: Record<string, SkillEntry>): PlayerStats => {
   if (stats.hitpoints) {
-    stats.combat = {
-      rank: -1,
-      level: calculateCombatLevel(stats),
-      xp: 0
-    };
+    (stats as any).combat = { rank: -1, level: calculateCombatLevel(stats), xp: 0 };
+  }
+  return stats as unknown as PlayerStats;
+};
+
+const toEntry = (rank: number, level: number, xp: number): SkillEntry => ({
+  rank,
+  level: level === -1 ? 1 : level, // Handle unranked
+  xp: xp === -1 ? 0 : xp
+});
+
+/** Parses the Jagex hiscores JSON (index_lite.json), whose skills are named rather than positional. */
+export const parseJagexHiscores = (json: { skills?: Array<{ name: string; rank: number; level: number; xp: number }> }): PlayerStats => {
+  if (!json?.skills?.length) throw new Error("Invalid response format from OSRS API");
+  const stats: Record<string, SkillEntry> = {};
+  for (const skill of json.skills) {
+    const key = skill.name.toLowerCase();
+    if (SKILLS.includes(key)) stats[key] = toEntry(skill.rank, skill.level, skill.xp);
+  }
+  return withCombat(stats);
+};
+
+/** Parses a Wise Old Man player response. WOM names Runecraft "runecrafting". */
+export const parseWiseOldMan = (json: any): PlayerStats => {
+  const skills = json?.latestSnapshot?.data?.skills;
+  if (!skills) throw new Error("No stats recorded for this player");
+  const stats: Record<string, SkillEntry> = {};
+  for (const key of SKILLS) {
+    const entry = skills[key === 'runecraft' ? 'runecrafting' : key];
+    if (entry) stats[key] = toEntry(entry.rank, entry.level, entry.experience);
+  }
+  return withCombat(stats);
+};
+
+const USER_NOT_FOUND = "Player not found on the OSRS hiscores.";
+const WOM_BASE = 'https://api.wiseoldman.net/v2/players/';
+
+/**
+ * Wise Old Man supports CORS, so it is tried first. POST asks it to refresh from the
+ * hiscores; if that is refused (e.g. updated in the last minute), GET returns the latest snapshot.
+ */
+const fetchFromWiseOldMan = async (username: string): Promise<PlayerStats> => {
+  const url = WOM_BASE + encodeURIComponent(username);
+  const update = await fetch(url, { method: 'POST' });
+  if (update.ok) return parseWiseOldMan(await update.json());
+
+  const body = await update.json().catch(() => ({}));
+  if (body?.code === 'HISCORES_USERNAME_NOT_FOUND' || body?.code === 'INVALID_USERNAME') {
+    throw new Error(USER_NOT_FOUND);
   }
 
-  return stats as PlayerStats;
+  const latest = await fetch(url);
+  if (latest.ok) return parseWiseOldMan(await latest.json());
+  throw new Error(`Wise Old Man returned ${latest.status}`);
+};
+
+const fetchFromJagex = async (username: string): Promise<PlayerStats> => {
+  const url = `https://secure.runescape.com/m=hiscore_oldschool/index_lite.json?player=${encodeURIComponent(username)}`;
+  const text = await fetchTextViaProxy(url);
+  if (text.includes("404 - Page not found")) throw new Error(USER_NOT_FOUND);
+  return parseJagexHiscores(JSON.parse(text));
 };
 
 export const getPlayerStats = async (username: string): Promise<PlayerStats> => {
-  const encodedUser = encodeURIComponent(username);
-  const targetUrl = `https://secure.runescape.com/m=hiscore_oldschool/index_lite.ws?player=${encodedUser}`;
-  let lastError;
-
-  // Attempt 1: corsproxy.io (Usually faster/more reliable for raw text)
-  // try {
-  //   const proxyUrl = `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`;
-  //   const response = await fetch(proxyUrl);
-
-  //   if (response.ok) {
-  //     const csv = await response.text();
-  //     // Check for 404 text disguised as 200 OK from proxy
-  //     if (csv.includes("404 - Page not found")) {
-  //       throw new Error("User not found");
-  //     }
-  //     return parseStatsCsv(csv);
-  //   }
-  // } catch (err) {
-  //   console.warn("Primary proxy (corsproxy.io) failed, trying backup...", err);
-  //   lastError = err;
-  // }
-
-  // // Attempt 2: allorigins.win (Backup)
-  // try {
-  //   const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`;
-  //   const response = await fetch(proxyUrl);
-
-  //   if (response.ok) {
-  //     const data = await response.json();
-  //     if (data.contents) {
-  //       return parseStatsCsv(data.contents);
-  //     }
-  //   }
-  // } catch (err) {
-  //   console.warn("Backup proxy (allorigins) failed", err);
-  //   lastError = err;
-  // }
+  const name = username.trim();
+  try {
+    return await fetchFromWiseOldMan(name);
+  } catch (err: any) {
+    if (err?.message === USER_NOT_FOUND) throw err;
+    console.warn("Wise Old Man lookup failed, trying hiscores via proxy:", err);
+  }
 
   try {
-    const data = await fetchWithFallback(targetUrl, true); // true for text response (CSV)
-    if (typeof data === 'string' && data.includes("404 - Page not found")) {
-      throw new Error("User not found");
-    }
-    // If data is JSON object from allorigins, it might have been parsed already, but here we expect text.
-    // However, our fetchWithFallback handles allorigins JSON wrapping.
-    // If it came from allorigins, fetchWithFallback parsed the JSON and returned 'contents' which is the CSV string.
-    return parseStatsCsv(data);
+    return await fetchFromJagex(name);
   } catch (err: any) {
-    if (err.message === "User not found") throw err;
-    lastError = err;
+    if (err?.message === USER_NOT_FOUND) throw err;
+    console.error("Hiscores lookup failed:", err);
   }
 
-  throw lastError || new Error("Could not fetch OSRS stats. The Highscores API might be down or the username is incorrect.");
+  throw new Error("Could not fetch OSRS stats. The Highscores API might be down or the username is incorrect.");
 };
-
-const PROXIES = [
-  'https://api.codetabs.com/v1/proxy?quest=',
-  'https://thingproxy.freeboard.io/fetch/',
-  'https://api.allorigins.win/get?url=',
-  'https://corsproxy.io/?'
-];
-
-const fetchWithFallback = async (targetUrl: string, expectText: boolean = false): Promise<any> => {
-  let lastError;
-
-  for (const proxy of PROXIES) {
-    try {
-      const proxyUrl = `${proxy}${encodeURIComponent(targetUrl)}`;
-      const response = await fetch(proxyUrl);
-
-      if (response.ok) {
-        // allorigins always returns JSON with 'contents'
-        if (proxy.includes('allorigins')) {
-          const data = await response.json();
-          return data.contents; // contents is the raw string (CSV or JSON)
-        }
-
-        if (expectText) {
-          return await response.text();
-        } else {
-          return await response.json();
-        }
-      }
-    } catch (err) {
-      console.warn(`Proxy failed: ${proxy}`, err);
-      lastError = err;
-    }
-  }
-
-  throw lastError || new Error(`Failed to fetch data from ${targetUrl} after trying all proxies.`);
-}
 
 export const getItemPriceHistory = async (itemId: number, timestep: '5m' | '1h' | '6h' | '24h' = '6h'): Promise<PriceHistoryPoint[]> => {
   const url = `https://prices.runescape.wiki/api/v1/osrs/timeseries?timestep=${timestep}&id=${itemId}`;
 
   try {
-    const json = await fetchWithFallback(url);
+    const json = await fetchJson(url);
     if (!json.data) return [];
 
     return json.data.map((entry: any) => ({

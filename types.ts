@@ -11,8 +11,7 @@ export enum RiskLevel {
 
 export enum StrategyType {
   FLIPPING = 'Merch / Flip',
-  HIGH_ALCH = 'High Alchemy',
-  PLAYER_LOOKUP = 'Player Lookup'
+  HIGH_ALCH = 'High Alchemy'
 }
 
 export enum AlertType {
@@ -57,6 +56,8 @@ export interface ParsedItem {
   buyRate?: number; // Estimated items bought per hour
   sellRate?: number; // Estimated items sold per hour
   guidePrice?: number; // Official GE Guide Price
+  marketLow: number; // Raw Wiki `low` price (where buy offers fill)
+  marketHigh: number; // Raw Wiki `high` price (where sell offers fill)
 }
 
 export interface MarketResponseData {

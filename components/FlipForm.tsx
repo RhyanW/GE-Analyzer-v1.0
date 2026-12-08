@@ -84,7 +84,7 @@ const FlipForm: React.FC<FlipFormProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (strategy !== StrategyType.PLAYER_LOOKUP && budget <= 0) {
+    if (budget <= 0) {
       setBudgetError(true);
       return;
     }
@@ -145,27 +145,8 @@ const FlipForm: React.FC<FlipFormProps> = ({
           </div>
         )}
 
-        {strategy === StrategyType.PLAYER_LOOKUP ? (
-          // PLAYER LOOKUP MODE
-          <div>
-            <label className="block text-osrs-gold mb-2 font-bold">
-              OSRS Username
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="w-full bg-black/30 border border-osrs-border rounded px-4 py-3 text-white focus:outline-none focus:border-osrs-gold transition-colors pl-10"
-                placeholder="Enter username to lookup stats..."
-                autoFocus
-              />
-              <User className="absolute left-3 top-3 text-gray-500 w-5 h-5" />
-            </div>
-          </div>
-        ) : (
-          // MARKET MODES
-          <>
+        {/* Market inputs */}
+        <>
             {/* Inputs Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -344,8 +325,7 @@ const FlipForm: React.FC<FlipFormProps> = ({
                 </select>
               </div>
             </div>
-          </>
-        )}
+        </>
 
         {/* Action Button */}
         <button
@@ -358,12 +338,12 @@ const FlipForm: React.FC<FlipFormProps> = ({
         >
           {isLoading ? (
             <>
-              <Loader2 className="animate-spin" /> {strategy === StrategyType.PLAYER_LOOKUP ? 'Fetching Stats...' : 'Analyzing Market...'}
+              <Loader2 className="animate-spin" /> Analyzing Market...
             </>
           ) : (
             <>
-              {strategy === StrategyType.PLAYER_LOOKUP ? <User className="w-5 h-5" /> : <Search className="w-5 h-5" />}
-              {strategy === StrategyType.PLAYER_LOOKUP ? 'Lookup Stats' : 'Analyze Market'}
+              <Search className="w-5 h-5" />
+              Analyze Market
             </>
           )}
         </button>

@@ -1,11 +1,9 @@
 import React, { ReactNode } from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import { Coins, Anchor, BookOpen, Home, Bell, Trash2, X } from 'lucide-react';
+import { Coins, Anchor, Home } from 'lucide-react';
 import ImmersiveOrientationNotice from './ImmersiveOrientationNotice';
 import PriceAlertMonitor from './PriceAlertMonitor';
 import AlertSidebar from './AlertSidebar';
-import { getAlerts, removeAlert, clearNotified, requestNotificationPermission } from '../services/alerts';
-import { PriceAlert } from '../types';
 
 interface LayoutProps {
   children: ReactNode;

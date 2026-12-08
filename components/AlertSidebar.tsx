@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { getAlerts, removeAlert, clearNotified, getAlertSettings, saveAlertSettings, AlertSettings, getFlipHistory, addCompletedFlip, clearFlipHistory } from '../services/alerts';
+import { getAlerts, getAlertLivePrice, removeAlert, clearNotified, getAlertSettings, saveAlertSettings, AlertSettings, getFlipHistory, addCompletedFlip, clearFlipHistory } from '../services/alerts';
+import { calculateGeTax, breakEvenSellPrice } from '../utils/tax';
 import { PriceAlert, WikiPriceData, AlertCategory, CompletedFlip } from '../types';
 import { Bell, ChevronRight, ChevronLeft, X, Trash2, Search, Settings, Volume2, VolumeX, Link, Filter, TrendingUp, History, Download, Coins, DollarSign, Calculator, ShieldCheck, Target, Clock, ArrowRight } from 'lucide-react';
 
@@ -50,6 +51,11 @@ const AlertSidebar: React.FC = () => {
 
         window.addEventListener('priceAlertsUpdated', refreshAlerts);
         window.addEventListener('flipHistoryUpdated', refreshAlerts);
+        // Changes made in other tabs
+        const handleStorage = (e: StorageEvent) => {
+            if (e.key === 'osrs_price_alerts' || e.key === 'osrs_flip_history') refreshAlerts();
+        };
+        window.addEventListener('storage', handleStorage);
 
         const handlePriceUpdate = (e: any) => {
             setPrices(e.detail);
@@ -62,6 +68,7 @@ const AlertSidebar: React.FC = () => {
         return () => {
             window.removeEventListener('priceAlertsUpdated', refreshAlerts);
             window.removeEventListener('flipHistoryUpdated', refreshAlerts);
+            window.removeEventListener('storage', handleStorage);
             window.removeEventListener('priceUpdate', handlePriceUpdate);
             window.removeEventListener('priceMonitorStatus', handleMonitorStatus);
         };
@@ -79,10 +86,7 @@ const AlertSidebar: React.FC = () => {
     const notifiedAlerts = filteredAlerts.filter(a => a.isNotified);
 
     const calculateProgress = (alert: PriceAlert) => {
-        const priceData = prices[alert.id];
-        if (!priceData) return 0;
-
-        const currentPrice = alert.priceType === 'buy' ? priceData.high : priceData.low;
+        const currentPrice = getAlertLivePrice(alert, prices[alert.id]);
         if (!currentPrice) return 0;
 
         const totalRange = alert.targetPrice - alert.initialPrice;
@@ -95,8 +99,7 @@ const AlertSidebar: React.FC = () => {
     };
 
     const getCurrentPrice = (alert: PriceAlert) => {
-        const priceData = prices[alert.id];
-        return alert.priceType === 'buy' ? priceData?.high : priceData?.low;
+        return getAlertLivePrice(alert, prices[alert.id]);
     };
 
     const calculateProfit = (alert: PriceAlert) => {
@@ -105,16 +108,10 @@ const AlertSidebar: React.FC = () => {
         const current = getCurrentPrice(alert);
         if (!current) return null;
 
-        // GE Tax calculation: 2% capped at 5M, exempt if < 50 GP
-        let tax = 0;
-        if (current >= 50) {
-            tax = Math.min(Math.floor(current * 0.02), 5000000);
-        }
-
-        const netSalePrice = current - tax;
+        const netSalePrice = current - calculateGeTax(current);
         const totalProfit = (netSalePrice - alert.purchasePrice) * alert.quantity;
         const roi = ((netSalePrice - alert.purchasePrice) / alert.purchasePrice) * 100;
-        const breakEven = Math.ceil(alert.purchasePrice / 0.98); // Approximation including tax
+        const breakEven = breakEvenSellPrice(alert.purchasePrice);
 
         return { totalProfit, roi, breakEven, current };
     };

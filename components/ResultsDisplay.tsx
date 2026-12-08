@@ -7,6 +7,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { TrendingUp, TrendingDown, Minus, AlertTriangle, Coins, Box, Filter, XCircle, Sparkles, RefreshCw, Clock, Loader2, ArrowRight, Info, LayoutGrid, List, AlertOctagon, X, Globe, LineChart, Calculator, ArrowUpDown, Plus, ArrowUp, ArrowDown, GripVertical, Maximize2, CircleDot, Bell, BellOff, ExternalLink, RefreshCcw, ShieldCheck, Zap } from 'lucide-react';
 import OrientationNotice from './OrientationNotice';
 import { addAlert, getAlerts } from '../services/alerts';
+import { breakEvenSellPrice } from '../utils/tax';
 
 interface ResultsDisplayProps {
   data: MarketResponseData;
@@ -132,7 +133,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
   const [chartData, setChartData] = useState<PriceHistoryPoint[]>([]);
   const [loadingChart, setLoadingChart] = useState(false);
   const [zoomState, setZoomState] = useState<{ startIndex: number; endIndex: number } | null>(null);
-  const [timeframe, setTimeframe] = useState<'5m' | '1h' | '6h'>('6h');
+  const [timeframe, setTimeframe] = useState<'5m' | '1h' | '6h' | '24h'>('6h');
   const [timeRange, setTimeRange] = useState<'All' | 'Year' | 'Quarter' | 'Month' | 'Week' | 'Day' | '12h' | '6h' | '2h' | '1h' | '30m'>('2h');
   const [isExpanded, setIsExpanded] = useState(false);
   const [showMarkers, setShowMarkers] = useState(true);
@@ -166,6 +167,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 
   // Fetch chart data when item or timeRange selection changes
   useEffect(() => {
+    let cancelled = false;
     if (selectedItem) {
       // Lock body scroll
       document.body.style.overflow = 'hidden';
@@ -184,6 +186,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 
       getItemPriceHistory(selectedItem.id, targetTimestep)
         .then(data => {
+          if (cancelled) return; // A newer item/range was selected meanwhile
           // Calculate cutoff for filtering
           const now = Math.floor(Date.now() / 1000);
           let cutoff = 0;
@@ -223,6 +226,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
     }
 
     return () => {
+      cancelled = true;
       document.body.style.overflow = 'unset';
     };
   }, [selectedItem, timeRange]);
@@ -388,7 +392,8 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
     const currentXp = playerStats.magic.xp;
     const nextLevelXp = getNextLevelXp(currentLevel);
 
-    if (nextLevelXp === 0) return { text: "Maxed!", subtext: "Level 99 achieved" };
+    // Level 99: no next level to estimate, so no per-item leveling card
+    if (nextLevelXp === 0) return null;
 
     const xpNeeded = nextLevelXp - currentXp;
     const physicalLimitPerHour = 1200;
@@ -453,11 +458,11 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
     if (!alertingItem) return;
 
     const currentFlip = activeAlerts.find(a => a.id === alertingItem.id && a.isTrackingFlip);
-    const effectivePurchasePrice = currentFlip?.purchasePrice || alertingItem.buy;
+    const effectivePurchasePrice = currentFlip?.purchasePrice || alertingItem.marketLow;
 
     switch (preset) {
       case 'break-even':
-        setTargetAlertPrice(effectivePurchasePrice);
+        setTargetAlertPrice(breakEvenSellPrice(effectivePurchasePrice));
         setAlertCondition('above');
         setAlertPriceType('sell');
         break;
@@ -683,21 +688,6 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
         </div>
       )}
 
-      {/* AI Analysis */}
-      {data.aiAnalysis && (
-        <div className={`bg-black/40 border border-purple-500/50 rounded-lg p-6 shadow-[0_0_15px_rgba(168,85,247,0.15)] transition-opacity duration-300 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
-          <div className="flex items-center gap-2 mb-3">
-            <Sparkles className="w-5 h-5 text-purple-400 animate-pulse" />
-            <h3 className="text-lg font-fantasy text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-300">
-              Market Analysis
-            </h3>
-          </div>
-          <p className="text-purple-100/90 leading-relaxed text-sm italic border-l-2 border-purple-500/30 pl-4">
-            "{data.aiAnalysis}"
-          </p>
-        </div>
-      )}
-
       {/* Help / Explanation Section */}
       <div className="bg-blue-900/20 border border-blue-500/30 rounded-lg p-4 mb-6 text-sm text-gray-300">
         <h4 className="text-blue-400 font-bold mb-2 flex items-center gap-2">
@@ -806,13 +796,13 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                         onClick={(e) => {
                           e.stopPropagation();
                           setAlertingItem(item);
-                          setTargetAlertPrice(item.sell);
+                          setTargetAlertPrice(item.marketHigh);
                           setAlertCondition('above');
                           setAlertPriceType('sell');
                           setAlertType(AlertType.PRICE);
                           setAlertCategory(AlertCategory.FLIPPING);
                           setIsLogBuy(false);
-                          setPurchasePrice(item.buy);
+                          setPurchasePrice(item.marketLow);
                           setQuantity(item.limit || 1);
                         }}
                         className={`p-1 px-1.5 rounded border transition-all flex items-center gap-1 text-[9px] font-bold ${activeAlertIds.includes(item.id) ? 'bg-osrs-gold text-black border-osrs-gold shadow-lg shadow-osrs-gold/10' : 'border-osrs-gold/40 text-osrs-gold hover:bg-osrs-gold hover:text-black'}`}
@@ -1174,7 +1164,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                                 const data = payload[0].payload;
                                 return (
                                   <div className="bg-osrs-bg border border-osrs-gold p-2 text-xs text-white shadow-xl">
-                                    <p className="font-bold mb-1 border-b border-gray-700 pb-1">{new Date(label * 1000).toLocaleString()}</p>
+                                    <p className="font-bold mb-1 border-b border-gray-700 pb-1">{new Date(Number(label) * 1000).toLocaleString()}</p>
 
                                     <div className="flex items-center gap-2 mb-1">
                                       <div className="w-2 h-2 rounded-full bg-[#f59e0b]"></div>
@@ -1446,7 +1436,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                                 const d = payload[0].payload;
                                 return (
                                   <div className="bg-osrs-bg border border-osrs-gold p-2 text-[10px] md:text-sm text-white shadow-xl min-w-[150px]">
-                                    <p className="font-bold mb-1 border-b border-gray-700 pb-1 text-osrs-gold">{new Date(label * 1000).toLocaleString()}</p>
+                                    <p className="font-bold mb-1 border-b border-gray-700 pb-1 text-osrs-gold">{new Date(Number(label) * 1000).toLocaleString()}</p>
                                     <div className="flex justify-between gap-4">
                                       <span className="text-gray-300">Offer:</span>
                                       <span className="font-mono text-[#f59e0b]">{d.avgHighPrice?.toLocaleString()}</span>
@@ -1587,7 +1577,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                   <button
                     onClick={() => {
                       setAlertPriceType('buy');
-                      setTargetAlertPrice(alertingItem.buy);
+                      setTargetAlertPrice(alertingItem.marketLow);
                     }}
                     className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertPriceType === 'buy' ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
                   >
@@ -1596,7 +1586,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                   <button
                     onClick={() => {
                       setAlertPriceType('sell');
-                      setTargetAlertPrice(alertingItem.sell);
+                      setTargetAlertPrice(alertingItem.marketHigh);
                     }}
                     className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${alertPriceType === 'sell' ? 'bg-osrs-gold text-black' : 'text-gray-400 hover:text-white'}`}
                   >
@@ -1734,7 +1724,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
                     id: alertingItem.id,
                     name: alertingItem.name,
                     targetPrice: targetAlertPrice,
-                    initialPrice: alertPriceType === 'buy' ? alertingItem.buy : alertingItem.sell,
+                    initialPrice: alertPriceType === 'buy' ? alertingItem.marketLow : alertingItem.marketHigh,
                     priceType: alertPriceType,
                     condition: alertCondition,
                     alertType: alertType,
