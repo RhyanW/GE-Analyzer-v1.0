@@ -2,6 +2,8 @@
  * Wise Old Man API (CORS-enabled, no key needed for light use).
  * https://docs.wiseoldman.net
  */
+import { fetchTracked, friendlyMessage, HttpError } from './http';
+
 const BASE = 'https://api.wiseoldman.net/v2/players/';
 
 export type WomPeriod = 'day' | 'week' | 'month' | 'year';
@@ -51,11 +53,12 @@ const readError = async (res: Response) => {
 };
 
 const getJson = async <T>(url: string): Promise<T> => {
-    const res = await fetch(url);
+    const res = await fetchTracked(url);
     if (res.status === 404) throw new Error(PLAYER_NOT_FOUND);
+    if (res.status === 429 || res.status >= 500) throw new HttpError(friendlyMessage('wom', res.status), res.status, 'wom');
     if (!res.ok) {
         const { message } = await readError(res);
-        throw new Error(message || `Wise Old Man returned ${res.status}`);
+        throw new Error(message || friendlyMessage('wom', res.status));
     }
     return res.json();
 };
@@ -83,7 +86,7 @@ export const fetchWomPlayer = (username: string): Promise<WomPlayer> => {
 
 const refreshWomPlayer = async (username: string): Promise<WomPlayer> => {
     const url = BASE + encodeURIComponent(username.trim());
-    const update = await fetch(url, { method: 'POST' });
+    const update = await fetchTracked(url, { method: 'POST' });
     if (update.ok) return update.json();
     const { code } = await readError(update);
     if (code === 'HISCORES_USERNAME_NOT_FOUND' || code === 'INVALID_USERNAME') throw new Error(PLAYER_NOT_FOUND);

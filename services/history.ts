@@ -1,9 +1,10 @@
 import { fetchJson } from './http';
+import { idbGet, idbPrune, idbSet } from './idb';
 import { ParsedItem, PriceHistorySummary } from '../types';
 
 const TIMESERIES_URL = 'https://prices.runescape.wiki/api/v1/osrs/timeseries?timestep=24h&id=';
 const DAY = 86400;
-const CACHE_TTL_MS = 60 * 60 * 1000; // daily data, an hour is plenty
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // daily data, so half a day is plenty
 const MIN_DAYS = 60;
 
 export interface DailyPoint {
@@ -91,12 +92,40 @@ export const summarizeHistory = (
 
 const cache = new Map<number, { at: number; points: DailyPoint[] }>();
 
+/**
+ * Daily history is also kept in the browser (IndexedDB) for 12 hours, so scanning again,
+ * reloading or reopening the app doesn't download a year of prices per item again.
+ * The Wiki adds one daily point a day, so half a day old is still accurate.
+ */
+const DISK_TTL_MS = 12 * 60 * 60 * 1000;
+const DISK_PREFIX = 'history:';
+let pruned = false;
+
+const fromDisk = async (id: number) => {
+    if (!pruned) {
+        pruned = true;
+        void idbPrune(DISK_PREFIX, (v: { at?: number }) => !!v?.at && Date.now() - v.at < DISK_TTL_MS);
+    }
+    const hit = await idbGet<{ at: number; points: DailyPoint[] }>(DISK_PREFIX + id);
+    return hit && Array.isArray(hit.points) && Date.now() - hit.at < DISK_TTL_MS ? hit : undefined;
+};
+
 export const fetchDailyHistory = async (id: number): Promise<DailyPoint[]> => {
     const hit = cache.get(id);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.points;
+    const stored = await fromDisk(id);
+    if (stored) {
+        cache.set(id, stored);
+        return stored.points;
+    }
     const res = await fetchJson<{ data: DailyPoint[] }>(TIMESERIES_URL + id);
-    const points = Array.isArray(res?.data) ? res.data : [];
-    cache.set(id, { at: Date.now(), points });
+    // Keep only what the summary uses, to keep the stored copy small
+    const points = (Array.isArray(res?.data) ? res.data : []).map(p => ({
+        timestamp: p.timestamp, avgHighPrice: p.avgHighPrice, avgLowPrice: p.avgLowPrice,
+    }));
+    const entry = { at: Date.now(), points };
+    cache.set(id, entry);
+    void idbSet(DISK_PREFIX + id, entry);
     return points;
 };
 

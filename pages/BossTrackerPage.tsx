@@ -143,7 +143,7 @@ const BossTrackerPage: React.FC = () => {
                                 <Segmented value={sort} onChange={setSort} options={[{ value: 'kills', label: 'Most kills' }, { value: 'gained', label: 'Recent' }, { value: 'name', label: 'A–Z' }]} />
                                 <div className="relative sm:w-52">
                                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
-                                    <input className="input py-2 pl-9 text-sm" placeholder="Filter bosses…" value={query} onChange={e => setQuery(e.target.value)} />
+                                    <input className="input py-2 pl-9 text-sm" aria-label="Filter bosses" placeholder="Filter bosses…" value={query} onChange={e => setQuery(e.target.value)} />
                                 </div>
                             </div>
                         </div>

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { usePlayer } from '../context/PlayerContext';
 import { Shield, Calculator, Loader2, Coins, User } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import { toolForPath } from '../config/tools';
@@ -126,7 +127,9 @@ const BestInSlotPage: React.FC = () => {
     const [focus, setFocus] = useState<CombatFocus>(CombatFocus.OFFENSE);
     const [budget, setBudget] = useState<number>(10000000); // 10M default
     const [budgetInput, setBudgetInput] = useState<string>('10,000,000');
-    const [username, setUsername] = useState<string>('');
+    const { player, setPlayer } = usePlayer();
+    const [username, setUsername] = useState<string>(player);
+    useEffect(() => { setUsername(player); }, [player]);
 
     // New Filters
     const [isMembers, setIsMembers] = useState<boolean>(true);
@@ -223,6 +226,7 @@ const BestInSlotPage: React.FC = () => {
             try {
                 playerStats = await getPlayerStats(username);
                 setStats(playerStats);
+                setPlayer(username);
             } catch (e) {
                 setError(`Could not find stats for user "${username}". Please check the spelling.`);
                 setLoading(false);
@@ -407,12 +411,13 @@ const BestInSlotPage: React.FC = () => {
 
                     {/* Budget */}
                     <div>
-                        <label className="label">
+                        <label className="label" htmlFor="bis-budget">
                             Budget (GP)
                         </label>
                         <div className="relative">
                             <Coins className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-osrs-gold" />
                             <input
+                                id="bis-budget"
                                 type="text"
                                 value={budgetInput}
                                 onChange={(e) => setBudgetInput(e.target.value)}
@@ -473,12 +478,13 @@ const BestInSlotPage: React.FC = () => {
 
                     {/* Username */}
                     <div>
-                        <label className="label">
+                        <label className="label" htmlFor="bis-username">
                             Username <span className="text-osrs-red">*</span>
                         </label>
                         <div className="relative">
                             <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
                             <input
+                                id="bis-username"
                                 type="text"
                                 value={username}
                                 onChange={(e) => {

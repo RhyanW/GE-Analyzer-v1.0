@@ -137,7 +137,7 @@ const QuestHelperPage: React.FC = () => {
                             <Segmented value={kind} onChange={setKind} options={[{ value: 'quest', label: 'Quests' }, { value: 'miniquest', label: 'Miniquests' }, { value: 'all', label: 'Both' }]} />
                             <div className="relative sm:w-64">
                                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
-                                <input className="input py-2 pl-9 text-sm" placeholder="Search quests…" value={query} onChange={e => setQuery(e.target.value)} />
+                                <input className="input py-2 pl-9 text-sm" aria-label="Search quests" placeholder="Search quests…" value={query} onChange={e => setQuery(e.target.value)} />
                             </div>
                         </div>
                     </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, ExternalLink, Loader2, Search, UserRound } from 'lucide-react';
+import { usePlayer } from '../context/PlayerContext';
 import PageHeader from '../components/PageHeader';
 import { EmptyState, Notice, Segmented, StatTile } from '../components/ui';
 import { toolForPath } from '../config/tools';
@@ -109,7 +110,9 @@ const DpsCalculatorPage: React.FC = () => {
     const [versionIdx, setVersionIdx] = useState(0);
     const [loadingMonster, setLoadingMonster] = useState(false);
     const [monsterError, setMonsterError] = useState<string | null>(null);
-    const [statsName, setStatsName] = useState(() => localStorage.getItem('osrs_username') || '');
+    const { player, setPlayer } = usePlayer();
+    const [statsName, setStatsName] = useState(player);
+    useEffect(() => { if (player) setStatsName(player); }, [player]);
     const [statsLoading, setStatsLoading] = useState(false);
     const [statsNote, setStatsNote] = useState<string | null>(null);
 
@@ -145,6 +148,7 @@ const DpsCalculatorPage: React.FC = () => {
             const s = await getPlayerStats(statsName.trim());
             set('levels', { attack: s.attack.level, strength: s.strength.level, ranged: s.ranged.level, magic: s.magic.level });
             setStatsNote(`Loaded ${statsName.trim()}'s levels.`);
+            setPlayer(statsName.trim());
         } catch (err: any) {
             setStatsNote(err?.message || 'Player not found.');
         } finally {
@@ -219,7 +223,7 @@ const DpsCalculatorPage: React.FC = () => {
                         <form onSubmit={loadLevels} className="mb-4 flex gap-2">
                             <div className="relative flex-1">
                                 <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
-                                <input className="input py-2 pl-9 text-sm" placeholder="Load levels from a player" value={statsName} onChange={e => setStatsName(e.target.value)} />
+                                <input className="input py-2 pl-9 text-sm" aria-label="Player to load levels from" placeholder="Load levels from a player" value={statsName} onChange={e => setStatsName(e.target.value)} />
                             </div>
                             <button className="btn-secondary" disabled={statsLoading}>{statsLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Load'}</button>
                         </form>

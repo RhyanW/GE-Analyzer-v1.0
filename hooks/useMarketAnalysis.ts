@@ -74,6 +74,8 @@ export const useMarketAnalysis = () => {
 
     return {
         search,
+        /** Settings of the scan on screen */
+        settings: currentSettings,
         data,
         error,
         loading,

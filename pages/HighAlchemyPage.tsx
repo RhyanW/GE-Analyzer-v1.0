@@ -9,7 +9,7 @@ import { toolForPath } from '../config/tools';
 import { FlipSettings, PlayerStats, StrategyType } from '../types';
 
 const HighAlchemyPage: React.FC = () => {
-    const { search, data, error, loading, isRefreshing, lastUpdated, isBusy, historyLoading } = useMarketAnalysis();
+    const { search, data, error, loading, isRefreshing, lastUpdated, isBusy, historyLoading, settings } = useMarketAnalysis();
     const [playerStats, setPlayerStats] = useState<PlayerStats | null>(null);
     const [statsError, setStatsError] = useState<string | null>(null);
 
@@ -61,6 +61,7 @@ const HighAlchemyPage: React.FC = () => {
                     autoRefresh={true}
                     lastUpdated={lastUpdated}
                     historyLoading={historyLoading}
+                    budget={settings?.budget}
                     playerStats={playerStats}
                 />
             )}

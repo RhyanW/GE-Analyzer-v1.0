@@ -1,4 +1,4 @@
-import { fetchJson } from "./http";
+import { fetchJson, HttpError } from "./http";
 import { calculateGeTax } from "../utils/tax";
 import { FlipSettings, MarketResponseData, ParsedItem, StrategyType, WikiItemMapping, WikiLatestResponse, MembershipStatus, RiskLevel } from "../types";
 
@@ -9,52 +9,90 @@ const VOLUME_24H_URL = 'https://prices.runescape.wiki/api/v1/osrs/24h';
 const AVERAGE_1H_URL = 'https://prices.runescape.wiki/api/v1/osrs/1h';
 const NATURE_RUNE_ID = 561;
 
-// In-memory cache
-let mappingCache: WikiItemMapping[] | null = null;
+/**
+ * One shared cache for the Wiki price endpoints, so moving between tools reuses what was
+ * just downloaded instead of fetching the same 4,000-item lists again. Concurrent callers
+ * share one request. `maxAgeMs: 0` forces a fresh download (the refresh button).
+ */
+interface CacheEntry<T> { at: number; value?: T; pending?: Promise<T> }
+const cache = new Map<string, CacheEntry<unknown>>();
+
+const LATEST_TTL = 60_000; // the Wiki updates latest prices about once a minute
+const AVERAGE_TTL = 4 * 60_000; // 1h/24h averages move slowly; under the 5-minute auto-refresh
+
+const cached = <T,>(key: string, ttl: number, load: () => Promise<T>, maxAgeMs = ttl): Promise<T> => {
+  const hit = cache.get(key) as CacheEntry<T> | undefined;
+  if (hit?.pending) return hit.pending;
+  if (hit?.value !== undefined && Date.now() - hit.at < maxAgeMs) return Promise.resolve(hit.value);
+  const pending = load().then(
+    value => { cache.set(key, { at: Date.now(), value }); if (key === 'latest') notifyPrices(); return value; },
+    err => {
+      // Keep serving the last good copy if there is one; the status indicator shows the failure
+      if (hit?.value !== undefined) { cache.set(key, { at: hit.at, value: hit.value }); return hit.value; }
+      cache.delete(key);
+      throw err;
+    },
+  );
+  cache.set(key, { at: hit?.at ?? 0, value: hit?.value, pending });
+  return pending;
+};
+
+// ---- Freshness: when the latest prices were downloaded, for the header indicator ----
+
+const priceListeners = new Set<() => void>();
+const notifyPrices = () => priceListeners.forEach(l => l());
+
+/** When the shared latest prices were last downloaded (ms), or null if never. */
+export const getPricesUpdatedAt = (): number | null => {
+  const e = cache.get('latest');
+  return e?.value !== undefined ? e.at : null;
+};
+export const subscribePrices = (listener: () => void) => {
+  priceListeners.add(listener);
+  return () => { priceListeners.delete(listener); };
+};
+
+/** Download fresh prices now and let every listening page update. */
+export const refreshPrices = () =>
+  Promise.all([
+    fetchLatestPrices({ maxAgeMs: 0 }),
+    cachedAverages('1h', 0),
+    cachedAverages('24h', 0),
+  ]).then(() => undefined);
 
 /**
  * Fetches static item data (IDs, names, limits, alch values)
  */
-export const fetchItemMapping = async (): Promise<WikiItemMapping[]> => {
-  if (mappingCache) return mappingCache;
-  try {
-    const data = await fetchJson<WikiItemMapping[]>(MAPPING_URL);
-    mappingCache = data;
-    return data;
-  } catch (error) {
-    console.error("Mapping fetch error:", error);
-    throw new Error("Could not load OSRS item database.");
-  }
-};
+export const fetchItemMapping = (): Promise<WikiItemMapping[]> =>
+  cached('mapping', Infinity, () => fetchJson<WikiItemMapping[]>(MAPPING_URL)).catch(err => {
+    console.error("Mapping fetch error:", err);
+    throw new Error(err instanceof HttpError ? err.message : "Could not load the OSRS item database.");
+  });
 
 /**
- * Fetches real-time buy/sell prices
+ * Fetches real-time buy/sell prices (cached for a minute and shared by every page)
  */
-export const fetchLatestPrices = async (): Promise<WikiLatestResponse> => {
-  try {
-    return await fetchJson<WikiLatestResponse>(LATEST_PRICES_URL);
-  } catch (error) {
-    console.error("Price fetch error:", error);
-    throw new Error("Could not load real-time prices.");
-  }
-};
+export const fetchLatestPrices = ({ maxAgeMs = LATEST_TTL } = {}): Promise<WikiLatestResponse> =>
+  cached('latest', LATEST_TTL, () => fetchJson<WikiLatestResponse>(LATEST_PRICES_URL), maxAgeMs).catch(err => {
+    console.error("Price fetch error:", err);
+    throw new Error(err instanceof HttpError ? err.message : "Could not load real-time prices.");
+  });
 
 /**
- * Fetches 24h volume data
+ * Fetches 1h or 24h averages. Returns empty data on failure (not cached) so a scan can
+ * still run on latest prices alone.
  */
-const fetchAverages = async (url: string): Promise<any> => {
-  try {
-    return await fetchJson(url);
-  } catch (error) {
-    console.error("Average price fetch error:", url, error);
-    return { data: {} }; // Return empty data on failure so app doesn't crash
-  }
-};
+const cachedAverages = (window: '1h' | '24h', maxAgeMs?: number): Promise<any> =>
+  cached(`avg:${window}`, AVERAGE_TTL, () => fetchJson(window === '1h' ? AVERAGE_1H_URL : VOLUME_24H_URL), maxAgeMs)
+    .catch(error => {
+      console.error(`Average price fetch error (${window}):`, error);
+      return { data: {} };
+    });
 
 /** Wiki average prices and volumes per item id, over the last hour or 24 hours. */
 export interface AveragePrice { avgHighPrice: number | null; highPriceVolume: number; avgLowPrice: number | null; lowPriceVolume: number }
 export const fetchAveragePrices = async (window: '1h' | '24h'): Promise<Record<number, AveragePrice>> =>
-  (await fetchAverages(window === '1h' ? AVERAGE_1H_URL : VOLUME_24H_URL)).data ?? {};
+  (await cachedAverages(window)).data ?? {};
 
 type AverageSides = { low: number; high: number };
 
@@ -130,8 +168,8 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
   const [mapping, pricesData, volumeData, hourData] = await Promise.all([
     fetchItemMapping(),
     fetchLatestPrices(),
-    fetchAverages(VOLUME_24H_URL),
-    fetchAverages(AVERAGE_1H_URL)
+    cachedAverages('24h'),
+    cachedAverages('1h')
   ]);
   const prices = pricesData.data;
   const volumes = volumeData.data;

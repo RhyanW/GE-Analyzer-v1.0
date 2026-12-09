@@ -4,6 +4,9 @@ import { ChevronDown, X } from 'lucide-react';
 import ImmersiveOrientationNotice from './ImmersiveOrientationNotice';
 import PriceAlertMonitor from './PriceAlertMonitor';
 import AlertSidebar from './AlertSidebar';
+import DataStatus from './DataStatus';
+import PlayerBadge from './PlayerBadge';
+import ErrorBoundary from './ErrorBoundary';
 import { HOME, SECTIONS, ToolSection, itemIconUrl, toolForPath, toolsInSection } from '../config/tools';
 
 interface LayoutProps {
@@ -12,11 +15,11 @@ interface LayoutProps {
 
 const Brand = () => (
   <Link to="/" className="group flex items-center gap-3">
-    <div className="relative grid h-10 w-10 place-items-center rounded-lg border border-osrs-gold/40 bg-gradient-to-b from-osrs-raised to-osrs-card shadow-stone transition-colors group-hover:border-osrs-gold/80">
+    <div className="relative grid h-9 w-9 shrink-0 place-items-center sm:h-10 sm:w-10 rounded-lg border border-osrs-gold/40 bg-gradient-to-b from-osrs-raised to-osrs-card shadow-stone transition-colors group-hover:border-osrs-gold/80">
       <img src={itemIconUrl(995)} alt="" className="h-7 w-7 object-contain [image-rendering:pixelated]" />
     </div>
     <div className="leading-none">
-      <span className="block font-fantasy text-lg font-bold tracking-wide text-osrs-text">
+      <span className="block whitespace-nowrap font-fantasy text-base font-bold tracking-wide text-osrs-text sm:text-lg">
         OSRS <span className="text-osrs-gold">Master Suite</span>
       </span>
       <span className="mt-1 hidden text-[10px] font-semibold uppercase tracking-[0.2em] text-gray-500 sm:block">
@@ -107,9 +110,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
 
       {/* Header */}
       <header className="sticky top-0 z-50 w-full border-b border-osrs-border bg-osrs-bg/80 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 md:px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 md:gap-6 md:px-6">
           <Brand />
 
+          <div className="flex items-center gap-2">
           {/* Desktop navigation */}
           <nav ref={navRef} className="hidden md:flex items-center gap-1" aria-label="Main">
             <NavLink
@@ -131,6 +135,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
               />
             ))}
           </nav>
+            <span className="mx-1 hidden h-6 w-px bg-osrs-border md:block" aria-hidden />
+            <DataStatus />
+            <PlayerBadge />
+          </div>
         </div>
         {/* Gold hairline under the header */}
         <div className="h-px w-full bg-gradient-to-r from-transparent via-osrs-gold/40 to-transparent" />
@@ -197,8 +205,11 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         </div>
       </nav>
 
-      <PriceAlertMonitor />
-      <AlertSidebar />
+      {/* Kept apart so a fault in Market Watch can't take the page down with it */}
+      <ErrorBoundary silent>
+        <PriceAlertMonitor />
+        <AlertSidebar />
+      </ErrorBoundary>
     </div>
   );
 };

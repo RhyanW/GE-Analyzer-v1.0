@@ -83,12 +83,14 @@ export const ItemImg: React.FC<{ id: number | null | undefined; size?: number; c
     ) : <span className={`inline-block shrink-0 ${className}`} style={{ width: size, height: size }} />;
 
 /** Pill toggle between a few options. */
-export const Segmented = <T extends string>({ options, value, onChange, className = '' }: {
+export const Segmented = <T extends string>({ options, value, onChange, className = '', label }: {
     options: Array<{ value: NoInfer<T>; label: React.ReactNode }>; value: T; onChange: (v: NoInfer<T>) => void; className?: string;
+    /** Accessible name for the group */
+    label?: string;
 }) => (
-    <div className={`segmented ${className}`} role="tablist">
+    <div className={`segmented ${className}`} role="group" aria-label={label}>
         {options.map(o => (
-            <button key={o.value} type="button" role="tab" aria-selected={value === o.value} className={value === o.value ? 'is-active' : ''} onClick={() => onChange(o.value)}>
+            <button key={o.value} type="button" aria-pressed={value === o.value} className={value === o.value ? 'is-active' : ''} onClick={() => onChange(o.value)}>
                 {o.label}
             </button>
         ))}

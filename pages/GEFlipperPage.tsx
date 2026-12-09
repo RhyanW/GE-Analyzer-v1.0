@@ -8,7 +8,7 @@ import { toolForPath } from '../config/tools';
 import { StrategyType } from '../types';
 
 const GEFlipperPage: React.FC = () => {
-    const { search, data, error, loading, isRefreshing, lastUpdated, isBusy, historyLoading } = useMarketAnalysis();
+    const { search, data, error, loading, isRefreshing, lastUpdated, isBusy, historyLoading, settings } = useMarketAnalysis();
 
     return (
         <div>
@@ -37,6 +37,7 @@ const GEFlipperPage: React.FC = () => {
                     autoRefresh={true}
                     lastUpdated={lastUpdated}
                     historyLoading={historyLoading}
+                    budget={settings?.budget}
                     playerStats={null}
                 />
             )}

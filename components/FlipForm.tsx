@@ -1,8 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MembershipStatus, RiskLevel, FlipSettings, StrategyType, WikiItemMapping } from '../types';
-import { Search, Loader2, User, X, SlidersHorizontal, ChevronDown, RotateCcw, Star } from 'lucide-react';
-import { fetchItemMapping, fetchLatestPrices, rankItemMatches } from '../services/market';
+import { Search, Loader2, User, X, SlidersHorizontal, ChevronDown, RotateCcw, Star, Link2, Check } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { fetchItemMapping, rankItemMatches } from '../services/market';
+import { useLatestPrices } from '../hooks/useDataStatus';
 import { ItemImg } from './ui';
+import { usePlayer } from '../context/PlayerContext';
+import { FilterInputs, NO_FILTERS, paramsToScan, ScanInputs, scanToParams } from '../utils/scanLink';
 import { formatCompact, parseGP } from '../utils/format';
 
 interface FlipFormProps {
@@ -20,9 +24,6 @@ const RISK_OPTIONS: Array<{ value: RiskLevel; label: string; hint: string; alchH
 
 const BUDGET_PRESETS = [1_000_000, 10_000_000, 50_000_000, 100_000_000, 500_000_000, 1_000_000_000];
 
-/** Optional filters, kept as typed so "10k" stays "10k" while editing. */
-interface FilterInputs { minProfit: string; minRoi: string; maxPrice: string; minVolume: string; minLimit: string }
-const NO_FILTERS: FilterInputs = { minProfit: '', minRoi: '', maxPrice: '', minVolume: '', minLimit: '' };
 
 const FILTER_FIELDS: Array<{ key: keyof FilterInputs; label: string; placeholder: string; hint: string; alch?: boolean }> = [
   { key: 'minProfit', label: 'Min margin', placeholder: 'e.g. 500', hint: 'gp per item after tax', alch: true },
@@ -38,7 +39,6 @@ interface SavedForm {
   risk: RiskLevel;
   resultCount: number;
   filters: FilterInputs;
-  username?: string;
 }
 
 const storageKey = (strategy: StrategyType) => `osrs_scan_form_${strategy}`;
@@ -59,16 +59,22 @@ const FlipForm: React.FC<FlipFormProps> = ({
   initialStrategy = StrategyType.FLIPPING
 }) => {
   const [strategy, setStrategy] = useState<StrategyType>(initialStrategy);
-  const saved = useMemo(() => loadSaved(strategy), [strategy]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // A shared link wins over the settings remembered from last time
+  const [fromLink] = useState(() => paramsToScan(searchParams));
+  const saved = useMemo<Partial<SavedForm>>(() => fromLink ?? loadSaved(strategy), [strategy, fromLink]);
+  const [copied, setCopied] = useState(false);
   const [budgetInput, setBudgetInput] = useState<string>(saved.budget ?? '');
   const [membership, setMembership] = useState<MembershipStatus>(saved.membership ?? MembershipStatus.P2P);
   const [risk, setRisk] = useState<RiskLevel>(saved.risk ?? RiskLevel.MEDIUM);
   const [resultCount, setResultCount] = useState<number>(saved.resultCount ?? 100);
   const [filters, setFilters] = useState<FilterInputs>({ ...NO_FILTERS, ...saved.filters });
-  const [username, setUsername] = useState<string>(saved.username ?? localStorage.getItem('osrs_username') ?? '');
+  const { player, setPlayer } = usePlayer();
+  const [username, setUsername] = useState<string>(player);
+  useEffect(() => { setUsername(player); }, [player]);
   const [showFilters, setShowFilters] = useState(() => Object.values(saved.filters ?? {}).some(Boolean));
-  const [itemName, setItemName] = useState<string>('');
-  const [itemExact, setItemExact] = useState(false);
+  const [itemName, setItemName] = useState<string>(fromLink?.itemName ?? '');
+  const [itemExact, setItemExact] = useState(fromLink?.itemExact ?? false);
   const [budgetError, setBudgetError] = useState<boolean>(false);
 
   const isAlch = strategy === StrategyType.HIGH_ALCH;
@@ -80,7 +86,7 @@ const FlipForm: React.FC<FlipFormProps> = ({
 
   // Autocomplete
   const [items, setItems] = useState<WikiItemMapping[]>([]);
-  const [prices, setPrices] = useState<Record<number, { high: number | null; low: number | null }>>({});
+  const prices = useLatestPrices() ?? {};
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
   const autocompleteRef = useRef<HTMLDivElement>(null);
@@ -89,9 +95,6 @@ const FlipForm: React.FC<FlipFormProps> = ({
     fetchItemMapping()
       .then(setItems)
       .catch(error => console.error('Failed to fetch item list:', error));
-    fetchLatestPrices()
-      .then(r => setPrices(r.data))
-      .catch(() => setPrices({}));
   }, []);
 
   useEffect(() => {
@@ -148,11 +151,34 @@ const FlipForm: React.FC<FlipFormProps> = ({
       e.preventDefault();
       selectSuggestion(suggestions[highlighted]);
     } else if (e.key === 'Escape') {
+      e.stopPropagation();
       setShowSuggestions(false);
     }
   };
 
   const activeFilters = FILTER_FIELDS.filter(f => (!isAlch || f.alch) && filters[f.key].trim()).length;
+
+  const runScan = (inputs: ScanInputs, user: string) => {
+    const amount = parseGP(inputs.budget);
+    onSearch({
+      budget: amount, membership: inputs.membership, risk: inputs.risk, strategy,
+      itemName: inputs.itemName.trim(), itemExact: inputs.itemExact, username: user, resultCount: inputs.resultCount,
+      minProfit: toNumber(inputs.filters.minProfit),
+      minRoi: isAlch ? undefined : toPercent(inputs.filters.minRoi),
+      maxPrice: toNumber(inputs.filters.maxPrice),
+      minVolume: toNumber(inputs.filters.minVolume),
+      minLimit: toNumber(inputs.filters.minLimit),
+    });
+  };
+
+  // Opening a shared link runs its scan straight away
+  const ranFromLink = useRef(false);
+  useEffect(() => {
+    if (fromLink && !ranFromLink.current) {
+      ranFromLink.current = true;
+      runScan(fromLink, username);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,15 +188,22 @@ const FlipForm: React.FC<FlipFormProps> = ({
     }
     setBudgetError(false);
     setShowSuggestions(false);
-    localStorage.setItem(storageKey(strategy), JSON.stringify({ budget: budgetInput, membership, risk, resultCount, filters, username } satisfies SavedForm));
-    onSearch({
-      budget, membership, risk, strategy, itemName: itemName.trim(), itemExact, username, resultCount,
-      minProfit: toNumber(filters.minProfit),
-      minRoi: isAlch ? undefined : toPercent(filters.minRoi),
-      maxPrice: toNumber(filters.maxPrice),
-      minVolume: toNumber(filters.minVolume),
-      minLimit: toNumber(filters.minLimit),
-    });
+    const inputs: ScanInputs = { budget: budgetInput, membership, risk, resultCount, filters, itemName, itemExact };
+    localStorage.setItem(storageKey(strategy), JSON.stringify({ budget: budgetInput, membership, risk, resultCount, filters } satisfies SavedForm));
+    if (isAlch && username.trim()) setPlayer(username);
+    setSearchParams(scanToParams(inputs), { replace: true });
+    setCopied(false);
+    runScan(inputs, username);
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt('Copy this link:', window.location.href);
+    }
   };
 
   const accentText = isAlch ? 'text-osrs-magic' : 'text-osrs-gold';
@@ -183,9 +216,17 @@ const FlipForm: React.FC<FlipFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit} className="panel trim-gold mb-8 p-5 md:p-6 animate-fade-in-up">
-      <div className="mb-5 flex items-center gap-2">
-        <SlidersHorizontal className={`h-4 w-4 ${accentText}`} />
-        <h2 className="section-title">Configure scan</h2>
+      <div className="mb-5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <SlidersHorizontal className={`h-4 w-4 ${accentText}`} />
+          <h2 className="section-title">Configure scan</h2>
+        </div>
+        {searchParams.has('budget') && (
+          <button type="button" onClick={copyLink} className="btn-ghost px-2.5 py-1.5 text-xs" title="Copy a link that opens this scan">
+            {copied ? <Check className="h-3.5 w-3.5 text-osrs-green" /> : <Link2 className="h-3.5 w-3.5" />}
+            {copied ? 'Link copied' : 'Copy link'}
+          </button>
+        )}
       </div>
 
       {!hideStrategySelector && (
@@ -261,6 +302,8 @@ const FlipForm: React.FC<FlipFormProps> = ({
               role="combobox"
               aria-expanded={showSuggestions && suggestions.length > 0}
               aria-controls="item-suggestions"
+              aria-autocomplete="list"
+              aria-activedescendant={showSuggestions && highlighted >= 0 ? `item-option-${suggestions[highlighted]?.id}` : undefined}
             />
             {itemName && (
               <button
@@ -274,12 +317,13 @@ const FlipForm: React.FC<FlipFormProps> = ({
             )}
 
             {showSuggestions && suggestions.length > 0 && (
-              <ul id="item-suggestions" className="absolute z-50 mt-1.5 max-h-80 w-full overflow-y-auto rounded-lg border border-osrs-border-strong bg-osrs-card py-1 shadow-2xl" role="listbox">
+              <ul id="item-suggestions" aria-label="Matching items" className="absolute z-50 mt-1.5 max-h-80 w-full overflow-y-auto rounded-lg border border-osrs-border-strong bg-osrs-card py-1 shadow-2xl" role="listbox">
                 {suggestions.map((item, idx) => {
                   const price = priceOf(item.id);
                   return (
                     <li
                       key={item.id}
+                      id={`item-option-${item.id}`}
                       role="option"
                       aria-selected={idx === highlighted}
                       onMouseDown={(e) => { e.preventDefault(); selectSuggestion(item); }}

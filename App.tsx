@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 import Layout from './components/Layout';
 import ErrorBoundary from './components/ErrorBoundary';
 import HomePage from './pages/HomePage';
+import { PlayerProvider } from './context/PlayerContext';
 
 // Each tool loads on first visit to keep the initial bundle small
 const GEFlipperPage = lazy(() => import('./pages/GEFlipperPage'));
@@ -38,6 +39,7 @@ const RouteErrorBoundary: React.FC<{ children: React.ReactNode }> = ({ children 
 const App: React.FC = () => {
   return (
     <Router>
+      <PlayerProvider>
       <Layout>
         <RouteErrorBoundary>
         <Suspense fallback={<PageLoader />}>
@@ -62,6 +64,7 @@ const App: React.FC = () => {
         </Suspense>
         </RouteErrorBoundary>
       </Layout>
+      </PlayerProvider>
     </Router>
   );
 };

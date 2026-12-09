@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-const STORAGE_KEY = 'osrs_username';
+import { samePlayer, usePlayer } from '../context/PlayerContext';
 
 /**
- * Username lookup shared by the player pages. Remembers the last player looked up
- * and loads them again when the page opens. Ignores results from superseded lookups.
+ * Username lookup shared by the player pages. Follows the app-wide player: it loads them
+ * when the page opens and again whenever the player is changed (here, in the header or on
+ * another page). A successful lookup makes that name the app-wide player.
+ * Ignores results from superseded lookups.
  */
 export const usePlayerLookup = <T,>(loader: (username: string) => Promise<T>, { autoLoad = true } = {}) => {
-    const [username, setUsername] = useState('');
+    const { player: activePlayer, setPlayer: setActivePlayer } = usePlayer();
+    const [username, setUsername] = useState(activePlayer);
     const [player, setPlayer] = useState<string | null>(null);
     const [data, setData] = useState<T | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const request = useRef(0);
+    const requested = useRef<string | null>(null);
     const loaderRef = useRef(loader);
     loaderRef.current = loader;
 
@@ -20,6 +23,8 @@ export const usePlayerLookup = <T,>(loader: (username: string) => Promise<T>, { 
         const trimmed = name.trim();
         if (!trimmed) return;
         const id = ++request.current;
+        requested.current = trimmed;
+        setUsername(trimmed);
         setLoading(true);
         setError(null);
         try {
@@ -27,23 +32,36 @@ export const usePlayerLookup = <T,>(loader: (username: string) => Promise<T>, { 
             if (id !== request.current) return;
             setData(result);
             setPlayer(trimmed);
-            localStorage.setItem(STORAGE_KEY, trimmed);
+            setActivePlayer(trimmed);
         } catch (err: any) {
             if (id !== request.current) return;
             setError(err?.message || 'Could not load this player.');
             setData(null);
+            setPlayer(null);
         } finally {
             if (id === request.current) setLoading(false);
         }
-    }, []);
+    }, [setActivePlayer]);
 
+    // Load the app-wide player on open, and follow it when it changes elsewhere
     useEffect(() => {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (saved) {
-            setUsername(saved);
-            if (autoLoad) lookup(saved);
+        if (!activePlayer) {
+            if (requested.current !== null) {
+                // Player cleared from the header
+                request.current++;
+                requested.current = null;
+                setUsername('');
+                setPlayer(null);
+                setData(null);
+                setError(null);
+                setLoading(false);
+            }
+            return;
         }
-    }, [lookup, autoLoad]);
+        if (samePlayer(activePlayer, requested.current)) return;
+        setUsername(activePlayer);
+        if (autoLoad) lookup(activePlayer);
+    }, [activePlayer, autoLoad, lookup]);
 
     return { username, setUsername, player, data, setData, loading, error, lookup };
 };
