@@ -153,7 +153,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       <footer className="hidden md:block border-t border-osrs-border/70">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5 text-xs text-gray-500">
           <p>© {new Date().getFullYear()} OSRS Master Suite · Not affiliated with Jagex.</p>
-          <p>Prices from the OSRS Wiki real-time API · Player data from Wise Old Man</p>
+          <p>
+            Prices from the OSRS Wiki real-time API · Player data from Wise Old Man ·{' '}
+            <Link to="/data" className="text-gray-400 hover:text-osrs-gold">Back up your data</Link>
+          </p>
         </div>
       </footer>
 

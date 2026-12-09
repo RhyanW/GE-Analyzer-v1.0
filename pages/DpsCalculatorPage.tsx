@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, ExternalLink, Loader2, Search, UserRound } from 'lucide-react';
+import { Check, Crosshair, ExternalLink, Link2, Loader2, Search, UserRound } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { usePlayer } from '../context/PlayerContext';
 import PageHeader from '../components/PageHeader';
 import { EmptyState, Notice, Segmented, StatTile } from '../components/ui';
@@ -10,8 +11,10 @@ import {
     RANGED_POTIONS, RANGED_PRAYERS, RangedStance, SPELLS, Style,
 } from '../services/dps';
 import { searchWikiTitles, wikiUrl } from '../services/wiki';
+import { KEYS, readJson, writeJson } from '../services/storage';
+import { dpsToParams, paramsToDps } from '../utils/dpsLink';
 
-const STORAGE_KEY = 'osrs_dps_setup';
+const STORAGE_KEY = KEYS.dpsSetup;
 
 interface Setup {
     style: Style;
@@ -62,8 +65,8 @@ const NumField: React.FC<{ id: string; label: string; value: number; onChange: (
     </div>
 );
 
-const MonsterSearch: React.FC<{ onPick: (page: string) => void }> = ({ onPick }) => {
-    const [query, setQuery] = useState('');
+const MonsterSearch: React.FC<{ onPick: (page: string) => void; initial?: string }> = ({ onPick, initial = '' }) => {
+    const [query, setQuery] = useState(initial);
     const [results, setResults] = useState<string[]>([]);
     const [open, setOpen] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -103,9 +106,12 @@ const MonsterSearch: React.FC<{ onPick: (page: string) => void }> = ({ onPick })
 };
 
 const DpsCalculatorPage: React.FC = () => {
-    const [setup, setSetup] = useState<Setup>(() => {
-        try { return { ...DEFAULT_SETUP, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') }; } catch { return DEFAULT_SETUP; }
-    });
+    const [searchParams] = useSearchParams();
+    // A shared link wins over the setup remembered from last time
+    const [fromLink] = useState(() => paramsToDps(searchParams, DEFAULT_SETUP));
+    const [setup, setSetup] = useState<Setup>(() => fromLink?.setup ?? { ...DEFAULT_SETUP, ...readJson<Partial<Setup>>(STORAGE_KEY, {}) });
+    const [monsterPage, setMonsterPage] = useState<string | null>(null);
+    const [copied, setCopied] = useState(false);
     const [versions, setVersions] = useState<Monster[]>([]);
     const [versionIdx, setVersionIdx] = useState(0);
     const [loadingMonster, setLoadingMonster] = useState(false);
@@ -116,7 +122,7 @@ const DpsCalculatorPage: React.FC = () => {
     const [statsLoading, setStatsLoading] = useState(false);
     const [statsNote, setStatsNote] = useState<string | null>(null);
 
-    useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(setup)); }, [setup]);
+    useEffect(() => { writeJson(STORAGE_KEY, setup); }, [setup]);
     const set = <K extends keyof Setup>(key: K, value: Setup[K]) => setSetup(prev => ({ ...prev, [key]: value }));
 
     const changeStyle = (style: Style) => setSetup(prev => {
@@ -124,18 +130,35 @@ const DpsCalculatorPage: React.FC = () => {
         return sameFamily ? { ...prev, style } : { ...prev, style, potion: fallbackPotion(style), prayer: fallbackPrayer(style) };
     });
 
-    const pickMonster = async (page: string) => {
+    const pickMonster = async (page: string, version = 0) => {
         setLoadingMonster(true);
         setMonsterError(null);
+        setMonsterPage(page);
         try {
             const list = await fetchMonster(page);
             setVersions(list);
-            setVersionIdx(0);
+            setVersionIdx(version < list.length ? version : 0);
             if (!list.length) setMonsterError(`"${page}" has no combat stats on the Wiki. Try the monster's own page.`);
         } catch (err: any) {
             setMonsterError(err?.message || 'Could not load the monster.');
         } finally {
             setLoadingMonster(false);
+        }
+    };
+
+    // Opening a shared link loads its monster
+    useEffect(() => {
+        if (fromLink?.monster) void pickMonster(fromLink.monster, fromLink.version);
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const copyLink = async () => {
+        const url = `${window.location.origin}${window.location.pathname}#/dps?${dpsToParams(setup, versions.length ? monsterPage : null, versionIdx)}`;
+        try {
+            await navigator.clipboard.writeText(url);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch {
+            window.prompt('Copy this link:', url);
         }
     };
 
@@ -169,12 +192,20 @@ const DpsCalculatorPage: React.FC = () => {
 
     return (
         <div>
-            <PageHeader tool={toolForPath('/dps')!} />
+            <PageHeader
+                tool={toolForPath('/dps')!}
+                actions={(
+                    <button type="button" onClick={copyLink} className="btn-secondary" title="Copy a link that opens this setup and monster">
+                        {copied ? <Check className="h-4 w-4 text-osrs-green" /> : <Link2 className="h-4 w-4" />}
+                        {copied ? 'Link copied' : 'Share setup'}
+                    </button>
+                )}
+            />
 
             <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <div className="space-y-5">
                     <section className="panel trim-gold p-5">
-                        <MonsterSearch onPick={pickMonster} />
+                        <MonsterSearch onPick={page => pickMonster(page)} initial={fromLink?.monster ?? ''} />
                         {loadingMonster && <p className="mt-3 text-sm text-gray-500"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading stats…</p>}
                         {monsterError && <Notice tone="warning" className="mt-3">{monsterError}</Notice>}
                         {versions.length > 1 && (

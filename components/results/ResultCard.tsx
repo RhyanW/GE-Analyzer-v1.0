@@ -3,6 +3,7 @@ import { AlertOctagon, ArrowRight, Bell, Coins, NotebookPen } from 'lucide-react
 import ItemIcon from './ItemIcon';
 import TrendBadge from './TrendBadge';
 import YearOutlook from '../YearOutlook';
+import WatchButton from '../WatchButton';
 import { formatK, limitText, profitClass, signed } from './format';
 import { getNextLevelXp } from '../../services/osrs';
 import { ParsedItem, PlayerStats } from '../../types';
@@ -80,6 +81,7 @@ const ResultCard: React.FC<Props> = ({ item, isAlch, historyLoading, isOutlier, 
           </div>
         </div>
         <div className="-mr-1 -mt-1 flex shrink-0">
+          <WatchButton item={item} />
           {onLogTrade && (
             <button type="button" onClick={e => { e.stopPropagation(); onLogTrade(item); }}
               className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-white/5 hover:text-osrs-gold"

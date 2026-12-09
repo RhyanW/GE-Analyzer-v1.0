@@ -8,6 +8,7 @@ import { ItemImg } from './ui';
 import { usePlayer } from '../context/PlayerContext';
 import { FilterInputs, NO_FILTERS, paramsToScan, ScanInputs, scanToParams } from '../utils/scanLink';
 import { formatCompact, parseGP } from '../utils/format';
+import { KEYS, readJson, writeJson } from '../services/storage';
 
 interface FlipFormProps {
   onSearch: (settings: FlipSettings) => void;
@@ -41,10 +42,8 @@ interface SavedForm {
   filters: FilterInputs;
 }
 
-const storageKey = (strategy: StrategyType) => `osrs_scan_form_${strategy}`;
-const loadSaved = (strategy: StrategyType): Partial<SavedForm> => {
-  try { return JSON.parse(localStorage.getItem(storageKey(strategy)) || '{}'); } catch { return {}; }
-};
+const storageKey = (strategy: StrategyType) => KEYS.scanForm(strategy);
+const loadSaved = (strategy: StrategyType): Partial<SavedForm> => readJson<Partial<SavedForm>>(storageKey(strategy), {}) ?? {};
 
 const toNumber = (value: string) => (value.trim() ? parseGP(value) : undefined);
 const toPercent = (value: string) => {
@@ -189,7 +188,7 @@ const FlipForm: React.FC<FlipFormProps> = ({
     setBudgetError(false);
     setShowSuggestions(false);
     const inputs: ScanInputs = { budget: budgetInput, membership, risk, resultCount, filters, itemName, itemExact };
-    localStorage.setItem(storageKey(strategy), JSON.stringify({ budget: budgetInput, membership, risk, resultCount, filters } satisfies SavedForm));
+    writeJson(storageKey(strategy), { budget: budgetInput, membership, risk, resultCount, filters } satisfies SavedForm);
     if (isAlch && username.trim()) setPlayer(username);
     setSearchParams(scanToParams(inputs), { replace: true });
     setCopied(false);

@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Download, Plus, Trash2, Wallet } from 'lucide-react';
+import { Download, FileUp, Plus, Trash2, Wallet } from 'lucide-react';
+import OpenPositions from '../components/OpenPositions';
+import { downloadText } from '../services/storage';
 import PageHeader from '../components/PageHeader';
-import { EmptyState, ItemImg, Segmented, StatTile } from '../components/ui';
+import { EmptyState, ItemImg, Notice, Segmented, StatTile } from '../components/ui';
 import { toolForPath } from '../config/tools';
-import { addCompletedFlip, clearFlipHistory, getFlipHistory, removeFlip } from '../services/alerts';
+import { addCompletedFlip, clearFlipHistory, getFlipHistory, importFlips, removeFlip } from '../services/alerts';
 import { fetchItemMapping } from '../services/market';
-import { flipProfit, ledgerToCsv, summarizeLedger } from '../services/ledger';
+import { flipProfit, ledgerToCsv, parseLedgerCsv, summarizeLedger } from '../services/ledger';
 import { calculateGeTax } from '../utils/tax';
 import { formatCompact, formatPct, parseGP } from '../utils/format';
 import { CompletedFlip, WikiItemMapping } from '../types';
@@ -81,26 +83,50 @@ const ProfitLossPage: React.FC = () => {
     const s = useMemo(() => summarizeLedger(history, Number(days)), [history, days]);
     const chartData = s.daily.map(d => ({ ...d, label: d.date.slice(5) }));
 
-    const exportCsv = () => {
-        const blob = new Blob([ledgerToCsv(history)], { type: 'text/csv' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `flips-${new Date().toISOString().slice(0, 10)}.csv`;
-        a.click();
-        URL.revokeObjectURL(a.href);
+    const exportCsv = () => downloadText(`flips-${new Date().toISOString().slice(0, 10)}.csv`, ledgerToCsv(history), 'text/csv');
+
+    const fileRef = useRef<HTMLInputElement>(null);
+    const [importNote, setImportNote] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
+    const importCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        try {
+            const mapping = items.length ? items : await fetchItemMapping();
+            const { flips, skipped } = parseLedgerCsv(await file.text(), mapping);
+            const added = importFlips(flips);
+            const dupes = flips.length - added;
+            const parts = [`Imported ${added.toLocaleString()} flip${added === 1 ? '' : 's'}.`];
+            if (dupes) parts.push(`${dupes.toLocaleString()} already in the ledger.`);
+            if (skipped.length) {
+                const shown = skipped.slice(0, 3).map(s => `row ${s.row}: ${s.reason}`).join('; ');
+                parts.push(`Skipped ${skipped.length.toLocaleString()} (${shown}${skipped.length > 3 ? '; …' : ''}).`);
+            }
+            setImportNote({ tone: added || !skipped.length ? 'info' : 'error', text: parts.join(' ') });
+        } catch (err) {
+            setImportNote({ tone: 'error', text: err instanceof Error ? err.message : 'Could not read that file.' });
+        }
     };
 
     return (
         <div>
             <PageHeader
                 tool={toolForPath('/ledger')!}
-                actions={history.length > 0 && (
+                actions={(
                     <>
+                        <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={importCsv} />
+                        <button onClick={() => fileRef.current?.click()} className="btn-secondary" title="Add flips from a CSV file"><FileUp className="h-4 w-4" /> Import</button>
+                        {history.length > 0 && <>
                         <button onClick={exportCsv} className="btn-secondary"><Download className="h-4 w-4" /> CSV</button>
                         <button onClick={() => { if (confirm('Delete every logged flip?')) clearFlipHistory(); }} className="btn-ghost text-gray-500 hover:text-osrs-red">Reset</button>
+                        </>}
                     </>
                 )}
             />
+
+            {importNote && <Notice tone={importNote.tone} className="mb-6">{importNote.text}</Notice>}
+
+            <OpenPositions />
 
             <div className="mb-6"><LogFlipForm items={items} /></div>
 

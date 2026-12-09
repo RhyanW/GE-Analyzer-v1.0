@@ -62,6 +62,63 @@ await check('header: set player and status panel', { width: 1440, height: 900 },
   await page.getByRole('dialog', { name: 'Data status' }).waitFor();
 });
 
+await check('data: backup downloads and restores', { width: 1440, height: 900 }, async page => {
+  await open(page, '/');
+  await page.evaluate(() => {
+    localStorage.setItem('osrs_flip_history', JSON.stringify([{ id: 4151, name: 'Abyssal whip', purchasePrice: 1, sellPrice: 2, quantity: 1, profit: 1, roi: 100, timestamp: 1 }]));
+    localStorage.setItem('osrs_watchlist', JSON.stringify([{ id: 4151, name: 'Abyssal whip', addedAt: 1 }]));
+  });
+  await open(page, '/data');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()]);
+  const file = await download.path();
+  await page.evaluate(() => { localStorage.removeItem('osrs_flip_history'); localStorage.removeItem('osrs_watchlist'); });
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.getByRole('button', { name: 'Replace and restore' }).click();
+  await page.waitForLoadState('load');
+  const restored = await page.evaluate(() => [localStorage.getItem('osrs_flip_history'), localStorage.getItem('osrs_watchlist')]);
+  if (!restored[0]?.includes('Abyssal whip') || !restored[1]?.includes('4151')) throw new Error('backup did not restore');
+  await open(page, '/');
+  await page.getByRole('button', { name: 'Remove Abyssal whip from watchlist' }).waitFor();
+});
+
+await check('ledger: CSV import and open positions', { width: 1440, height: 900 }, async page => {
+  await open(page, '/');
+  await page.evaluate(() => localStorage.setItem('osrs_price_alerts', JSON.stringify([{
+    id: 4151, name: 'Abyssal whip', targetPrice: 2000000, initialPrice: 1500000, priceType: 'sell', condition: 'above',
+    alertType: 'Profit Target', category: 'Flipping', isNotified: false, createdAt: 1, isTrackingFlip: true, purchasePrice: 1500000, quantity: 2,
+  }])));
+  await page.reload(); // so Market Watch starts with the alert rather than seeing it as new
+  await open(page, '/ledger');
+  await page.getByRole('heading', { name: 'Open positions' }).waitFor();
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'flips.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Item,Item ID,Quantity,Buy price,Sell price\nAbyssal whip,4151,2,1000,1200\n'),
+  });
+  await page.getByText('Imported 1 flip.').waitFor();
+  await page.getByLabel('Price Abyssal whip sold at').fill('1.6m');
+  await page.getByRole('button', { name: 'Sold', exact: true }).click();
+  await page.getByRole('heading', { name: 'Open positions' }).waitFor({ state: 'detached' });
+});
+
+await check('dps: shared setup link opens', { width: 1440, height: 900 }, async page => {
+  const setup = Buffer.from(JSON.stringify({ style: 'crush', attackBonus: 77 })).toString('base64url');
+  await open(page, `/dps?setup=${setup}`);
+  await page.getByRole('button', { name: 'Share setup' }).waitFor();
+  const crush = await page.evaluate(() => JSON.parse(localStorage.getItem('osrs_dps_setup') || '{}'));
+  if (crush.style !== 'crush' || crush.attackBonus !== 77) throw new Error(`link setup not applied: ${JSON.stringify(crush)}`);
+});
+
+await check('pwa: manifest and service worker', { width: 1440, height: 900 }, async page => {
+  await open(page, '/');
+  const manifest = await page.evaluate(async () => {
+    const href = document.querySelector('link[rel=manifest]')?.href;
+    return href ? (await fetch(href)).json() : null;
+  });
+  if (!manifest?.icons?.length) throw new Error('manifest missing or has no icons');
+  const sw = await page.evaluate(() => navigator.serviceWorker.ready.then(r => r.active?.scriptURL ?? null));
+  if (!sw?.endsWith('/sw.js')) throw new Error(`service worker not active: ${sw}`);
+});
+
 if (live) {
   await check('live: flipper scan, detail, log trade, share link', { width: 1440, height: 900 }, async page => {
     await open(page, '/flipper?budget=50m&members=p2p&risk=medium&n=20');

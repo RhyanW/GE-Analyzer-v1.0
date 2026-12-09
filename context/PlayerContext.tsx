@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-const STORAGE_KEY = 'osrs_username';
+import { KEYS, readString, removeKey, writeString } from '../services/storage';
+
+const STORAGE_KEY = KEYS.username;
 
 interface PlayerContextValue {
     /** The player every player-based tool loads, or '' if none is set */
@@ -11,7 +13,7 @@ interface PlayerContextValue {
 const PlayerContext = createContext<PlayerContextValue>({ player: '', setPlayer: () => {} });
 
 const read = () => {
-    try { return localStorage.getItem(STORAGE_KEY)?.trim() ?? ''; } catch { return ''; }
+    return readString(STORAGE_KEY)?.trim() ?? '';
 };
 
 /** One remembered player for the whole app: set it once and every player tool loads it. */
@@ -21,10 +23,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const setPlayer = useCallback((name: string) => {
         const trimmed = name.trim();
         setPlayerState(trimmed);
-        try {
-            if (trimmed) localStorage.setItem(STORAGE_KEY, trimmed);
-            else localStorage.removeItem(STORAGE_KEY);
-        } catch { /* storage unavailable */ }
+        if (trimmed) writeString(STORAGE_KEY, trimmed);
+        else removeKey(STORAGE_KEY);
     }, []);
 
     // Follow changes made in another tab

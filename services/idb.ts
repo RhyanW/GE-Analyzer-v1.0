@@ -61,3 +61,6 @@ export const idbPrune = async (prefix: string, keep: (value: any) => boolean) =>
         /* ignore */
     }
 };
+
+/** Deletes every cached entry. */
+export const idbClear = () => run('readwrite', s => s.clear()).then(() => undefined);

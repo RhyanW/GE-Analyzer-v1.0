@@ -39,7 +39,7 @@ const SkillAnalyzerPage: React.FC = () => {
 
             {stats && prevUsername && (
                 <div className="animate-fade-in-up">
-                    <PlayerStatsDisplay stats={stats} username={prevUsername} prices={prices} />
+                    <PlayerStatsDisplay stats={stats} username={prevUsername} prices={prices ?? undefined} />
                 </div>
             )}
         </div>

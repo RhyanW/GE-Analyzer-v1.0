@@ -23,6 +23,7 @@ const QuestHelperPage = lazy(() => import('./pages/QuestHelperPage'));
 const GoalPlannerPage = lazy(() => import('./pages/GoalPlannerPage'));
 const DpsCalculatorPage = lazy(() => import('./pages/DpsCalculatorPage'));
 const BossLootPage = lazy(() => import('./pages/BossLootPage'));
+const DataPage = lazy(() => import('./pages/DataPage'));
 
 const PageLoader = () => (
   <div className="flex justify-center py-20">
@@ -59,6 +60,7 @@ const App: React.FC = () => {
             <Route path="/goals" element={<GoalPlannerPage />} />
             <Route path="/dps" element={<DpsCalculatorPage />} />
             <Route path="/loot" element={<BossLootPage />} />
+            <Route path="/data" element={<DataPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

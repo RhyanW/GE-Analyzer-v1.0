@@ -1,12 +1,4 @@
-import { AttackType, CombatStyle, EquipmentStats, PlayerStats } from "../types";
-
-// Base interface for calculation inputs
-interface CalcInput {
-    stats: EquipmentStats;
-    playerStats?: any; // strict typing for PlayerStats if possible
-    style: CombatStyle;
-    attackType: AttackType;
-}
+import { AttackType, CombatStyle, EquipmentStats } from "../types";
 
 /**
  * Calculates the Maximum Hit based on stats, gear, and combat style.
@@ -47,7 +39,7 @@ const calculateMeleeMaxHit = (strLevel: number, strBonus: number, attackType: At
     // Effective Str = Floor((Level + Boost) * Prayer) + Style + 8
     // Assuming Controlled for now (+1) or Aggressive (+3). Let's use Aggressive (+3) for max hit calc.
     const styleBonus = 3;
-    let effectiveStr = Math.floor(strLevel) + styleBonus + 8;
+    const effectiveStr = Math.floor(strLevel) + styleBonus + 8;
 
     // Max Hit = Floor(0.5 + Effective Str * (Str Bonus + 64) / 640)
     const maxHit = Math.floor(0.5 + (effectiveStr * (strBonus + 64)) / 640);
@@ -59,7 +51,7 @@ const calculateRangedMaxHit = (rangeLevel: number, rangeStr: number, attackType:
     // Similar to Melee: Floor((Level + Boost) * Prayer) + Style + 8
     // Accurate (+3) used for max hit usually.
     const styleBonus = 3;
-    let effectiveRangeStr = Math.floor(rangeLevel) + styleBonus + 8;
+    const effectiveRangeStr = Math.floor(rangeLevel) + styleBonus + 8;
 
     // Max Hit = Floor(0.5 + Effective Range Str * (Range Str + 64) / 640)
     const maxHit = Math.floor(0.5 + (effectiveRangeStr * (rangeStr + 64)) / 640);

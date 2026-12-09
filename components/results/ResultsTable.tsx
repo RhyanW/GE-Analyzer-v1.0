@@ -1,5 +1,6 @@
 import React from 'react';
 import { Bell, NotebookPen } from 'lucide-react';
+import WatchButton from '../WatchButton';
 import ItemIcon from './ItemIcon';
 import TrendBadge from './TrendBadge';
 import { formatK, HISTORY_TONE, limitText, profitClass, signed } from './format';
@@ -55,6 +56,7 @@ const ResultsTable: React.FC<Props> = ({ items, isAlch, isRefreshing, historyLoa
               <span className="block font-mono text-[11px] text-osrs-gold">{item.hourlyProfit ? `${formatK(item.hourlyProfit)}/h` : `${(item.roi ?? 0).toFixed(1)}%`}</span>
             </span>
           </button>
+          <WatchButton item={item} />
           <button type="button" onClick={() => onAlert(item)} className={iconBtn(alertIds.has(item.id))} aria-label={`Set price alert for ${item.name}`}>
             <Bell className={`h-4 w-4 ${alertIds.has(item.id) ? 'fill-current' : ''}`} />
           </button>
@@ -106,6 +108,7 @@ const ResultsTable: React.FC<Props> = ({ items, isAlch, isRefreshing, historyLoa
                 <td className="px-3 py-2.5 text-right font-mono font-semibold text-osrs-gold">{item.hourlyProfit ? formatK(item.hourlyProfit) : '–'}</td>
                 <td className="px-3 py-2.5 text-xs"><YearCell item={item} historyLoading={historyLoading} /></td>
                 <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                  <WatchButton item={item} />
                   {onLogTrade && (
                     <button type="button" onClick={e => { e.stopPropagation(); onLogTrade(item); }} className={iconBtn()} aria-label={`Log a trade of ${item.name}`} title="Log trade">
                       <NotebookPen className="h-4 w-4" />

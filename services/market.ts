@@ -178,7 +178,7 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
   // 1. Determine Nature Rune Price (for Alch)
   const natureRunePrice = prices[NATURE_RUNE_ID]?.low || 200; // Fallback if api fails
 
-  let candidates: ParsedItem[] = [];
+  const candidates: ParsedItem[] = [];
 
   // 2. Filter & Calculate
   for (const item of mapping) {
@@ -207,8 +207,8 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
     }
 
     // Prepare prices (use Guide Price as fallback if no real trade data and searching)
-    const currentBuyPrice = priceData ? priceData.low : (isSpecificItemSearch ? item.value : 0);
-    const currentSellPrice = priceData ? priceData.high : (isSpecificItemSearch ? item.value : 0);
+    const currentBuyPrice = priceData ? priceData.low : (isSpecificItemSearch ? item.value ?? 0 : 0);
+    const currentSellPrice = priceData ? priceData.high : (isSpecificItemSearch ? item.value ?? 0 : 0);
 
     // Unknown limit usually means untradeable or obscure, strictly enforce unless searching
     if (!isSpecificItemSearch && !item.limit) continue;
@@ -296,7 +296,7 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
       if (settings.risk === RiskLevel.LOW) {
         // Low Risk: High Liquidity, Stable Margins
         // 1. Must be liquid: Limit >= 500 AND Volume >= 2000
-        const isLiquid = item.limit >= 500 && volume24h >= 2000;
+        const isLiquid = (item.limit ?? 0) >= 500 && volume24h >= 2000;
         // 2. Must not be too volatile: ROI <= 5% (Prevent accidentally buying into massive crashes/spikes)
         const isStable = roi <= 5;
 
@@ -305,7 +305,7 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
       else if (settings.risk === RiskLevel.MEDIUM) {
         // Medium Risk: Moderate Liquidity
         // Limit >= 50 AND Volume >= 500
-        const isModeratelyLiquid = item.limit >= 50 && volume24h >= 500;
+        const isModeratelyLiquid = (item.limit ?? 0) >= 50 && volume24h >= 500;
 
         if (!isModeratelyLiquid) continue;
       }
@@ -332,7 +332,7 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
     const effectiveRate = Math.min(buyRate, sellRate) * competitionFactor;
 
     // We are also limited by the GE limit (per 4 hours, so limit/4 per hour)
-    const geLimitHourly = item.limit > 0 ? item.limit / 4 : effectiveRate;
+    const geLimitHourly = item.limit && item.limit > 0 ? item.limit / 4 : effectiveRate;
 
     // Budget Constraint: How many can we afford to buy?
     // If budget is 0 (no limit set), maxBuyable is Infinity
@@ -397,10 +397,12 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
 
 const generateDescription = (item: WikiItemMapping, profit: number, roi: number, strategy: StrategyType, volume: number): string => {
   const roundedProfit = Math.round(profit);
+  const limitText = item.limit ? item.limit.toLocaleString() : 'unknown';
   if (strategy === StrategyType.HIGH_ALCH) {
-    return `Alching ${item.name} yields ${roundedProfit.toLocaleString()}gp profit per cast. With a buy limit of ${item.limit}, you can potentially make ${(roundedProfit * item.limit).toLocaleString()}gp every 4 hours. ROI: ${roi.toFixed(1)}%.`;
+    const perLimit = item.limit ? ` With a buy limit of ${limitText}, you can potentially make ${(roundedProfit * item.limit).toLocaleString()}gp every 4 hours.` : '';
+    return `Alching ${item.name} yields ${roundedProfit.toLocaleString()}gp profit per cast.${perLimit} ROI: ${roi.toFixed(1)}%.`;
   } else {
-    return `${item.name} has a margin of ${roundedProfit.toLocaleString()}gp (after tax). It is a ${item.members ? 'Members' : 'F2P'} item with a buy limit of ${item.limit} and 24h volume of ${volume.toLocaleString()}. ROI: ${roi.toFixed(1)}%.`;
+    return `${item.name} has a margin of ${roundedProfit.toLocaleString()}gp (after tax). It is a ${item.members ? 'Members' : 'F2P'} item with a buy limit of ${limitText} and 24h volume of ${volume.toLocaleString()}. ROI: ${roi.toFixed(1)}%.`;
   }
 };
 

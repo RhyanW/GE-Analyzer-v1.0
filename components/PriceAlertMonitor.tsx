@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getAlerts, getAlertLivePrice, markAsNotified, sendNotification, updateAlertSparklines } from '../services/alerts';
+import { getAlerts, getAlertLivePrice, isAlertTriggered, markAsNotified, sendNotification, updateAlertSparklines } from '../services/alerts';
 import { fetchLatestPrices } from '../services/market';
+import { KEYS } from '../services/storage';
 import { AlertType } from '../types';
 
 const CHECK_INTERVAL_MS = 60000;
-const ALERTS_STORAGE_KEY = 'osrs_price_alerts';
 
 const PriceAlertMonitor: React.FC = () => {
     const [activeCount, setActiveCount] = useState(0);
@@ -51,13 +51,7 @@ const PriceAlertMonitor: React.FC = () => {
                     if (!currentPrice) return;
                     sparklinePrices[alert.id] = currentPrice;
 
-                    const isTriggered = alert.alertType === AlertType.STOP_LOSS
-                        // Stop loss is "below or equal" for a long position
-                        ? currentPrice <= alert.targetPrice
-                        : (alert.condition === 'above' && currentPrice >= alert.targetPrice) ||
-                          (alert.condition === 'below' && currentPrice <= alert.targetPrice);
-
-                    if (isTriggered) triggered.push({ alert, price: currentPrice });
+                    if (isAlertTriggered(alert, currentPrice)) triggered.push({ alert, price: currentPrice });
                 });
 
                 // One save for all sparklines. Saving fires 'priceAlertsUpdated', which
@@ -91,7 +85,7 @@ const PriceAlertMonitor: React.FC = () => {
 
         // Custom events don't cross tabs; the storage event does.
         const handleStorage = (e: StorageEvent) => {
-            if (e.key === ALERTS_STORAGE_KEY) handleAlertsUpdated();
+            if (e.key === KEYS.alerts) handleAlertsUpdated();
         };
 
         checkPrices();

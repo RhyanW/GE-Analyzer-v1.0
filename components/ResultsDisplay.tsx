@@ -11,6 +11,7 @@ import ItemDetailModal from './results/ItemDetailModal';
 import AlertModal from './results/AlertModal';
 import LogTradeModal from './results/LogTradeModal';
 import { DEFAULT_SORT, filterAndSort, SortCriterion } from './results/sorting';
+import { KEYS, readString, writeString } from '../services/storage';
 
 interface ResultsDisplayProps {
   data: MarketResponseData;
@@ -25,7 +26,7 @@ interface ResultsDisplayProps {
   budget?: number;
 }
 
-const VIEW_KEY = 'osrs_results_view';
+const VIEW_KEY = KEYS.resultsView;
 
 /** Scan results: summary, quick filters and sorting, then cards or a table, plus the item, alert and trade dialogs. */
 const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
@@ -44,8 +45,8 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
   const [minProfit, setMinProfit] = useState<number | ''>('');
   const [maxProfit, setMaxProfit] = useState('');
   const [sort, setSort] = useState<SortCriterion[]>(DEFAULT_SORT);
-  const [viewMode, setViewModeState] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) as ViewMode) || 'grid');
-  const setViewMode = (m: ViewMode) => { setViewModeState(m); localStorage.setItem(VIEW_KEY, m); };
+  const [viewMode, setViewModeState] = useState<ViewMode>(() => (readString(VIEW_KEY) === 'list' ? 'list' : 'grid'));
+  const setViewMode = (m: ViewMode) => { setViewModeState(m); writeString(VIEW_KEY, m); };
 
   // Dialogs hold an item id, so they show the latest prices and history after a refresh
   const [detailId, setDetailId] = useState<number | null>(null);

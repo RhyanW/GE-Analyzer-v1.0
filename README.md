@@ -1,78 +1,77 @@
-# OSRS Grand Exchange Analyzer 📉💰
+# OSRS Master Suite
 
-A powerful, modern web application for identifying profitable flipping and high alchemy opportunities in Old School RuneScape. Built with React, TypeScript, and Tailwind CSS.
+Grand Exchange, progress and combat tools for Old School RuneScape, running entirely in your
+browser on live OSRS Wiki prices and Wise Old Man player data. No account and no API key.
 
-![OSRS GE Flipper](https://oldschool.runescape.wiki/images/Grand_Exchange_logo.png)
+**Live site:** https://rhyanw.github.io/GE-Analyzer-v1.0/
 
-## ✨ Features
+## Tools
 
--   **Real-Time Market Analysis**: Fetches live data from the OSRS Wiki API.
--   **Smart Flipping Logic**:
-    -   Calculates profit margins after GE tax.
-    -   Analyzes 24h volume and buy limits.
-    -   Determines price trends (UP/DOWN/STABLE).
-    -   Filters by budget, ROI, and risk level.
--   **High Alchemy Mode**: Dedicated mode to find profitable alch items.
--   **Budget Awareness**: Profit calculations are capped by your available capital.
--   **Modern UI**: Sleek, dark-themed interface inspired by modern gaming dashboards.
--   **Mobile Responsive**: Fully functional on desktop and mobile devices.
--   **No API Key Required**: Runs entirely client-side using public APIs.
+**Market**
+- **Flipper**: live margins after GE tax, ranked by realistic hourly profit for your budget, with filters, shareable scan links, price alerts and trade logging.
+- **High Alchemy**: profitable alchables after nature rune cost, with time to the next Magic level.
+- **Investments**: liquid items trading below their 12-month average, with last year's seasonal move.
+- **Crashes & Spikes**: items moving hard against their 24-hour average on real volume.
+- **Profit & Loss**: your logged flips and open positions; profit over time, best items, win rate and tax paid. CSV import and export.
 
-## 🚀 Getting Started
+**Player**
+- **Skill Analyzer**, **XP Tracker**, **Bosses & Clues**, **Quest Helper**, **Achievement Diaries** and a **Goal Planner** that combines them into one plan with hours to go.
 
-### Prerequisites
+**Combat**
+- **Best in Slot** for your budget and stats, a **DPS Calculator** against any Wiki monster (with shareable setups), and **Boss Loot** value per kill and per hour.
 
--   Node.js (v18 or higher)
--   npm
+**Everywhere**
+- **Watchlist** of starred items on the home page.
+- **Market Watch**: price alerts and tracked buys, with browser notifications, sound and Discord webhooks. Prices are checked every minute while the app is open in a tab.
+- **Installable**: add it to your home screen or desktop; it opens offline.
 
-### Installation
+## Your data
 
-1.  Clone the repository:
-    ```bash
-    git clone https://github.com/RhyanW/GE-Analyzer-v1.0.git
-    cd GE-Analyzer-v1.0
-    ```
+Everything you save (ledger, alerts, watchlist, goals, quests and settings) stays in your
+browser's local storage. Use **Your data** (footer link, or `#/data`) to download a backup,
+restore it on another device, or clear it.
 
-2.  Install dependencies:
-    ```bash
-    npm install
-    ```
+## Development
 
-3.  Start the development server:
-    ```bash
-    npm run dev
-    ```
+Requires Node.js 20 or newer.
 
-4.  Open your browser and navigate to `http://localhost:3000`.
+```bash
+npm install
+npm run dev        # http://localhost:3000/GE-Analyzer-v1.0/
+```
 
-## 🛠️ Deployment
+| Command | What it does |
+| --- | --- |
+| `npm test` | Unit tests (Vitest) |
+| `npm run typecheck` | TypeScript, strict mode |
+| `npm run lint` | ESLint, including React hooks rules |
+| `npm run smoke` | Builds, then opens every page in Chrome and runs key flows (backup, import, PWA) |
+| `npm run smoke -- --live` | Also runs a real Flipper scan against the Wiki API |
+| `npm run icons` | Regenerates the app icons in `public/icons` |
 
-This application is designed to be hosted as a static site. It comes pre-configured for **GitHub Pages**.
+### Project layout
 
-### Deploying to GitHub Pages
+- `pages/`: one component per tool, loaded on first visit
+- `components/`: shared UI; `components/results/` is the Flipper/Alchemy results view
+- `services/`: data and logic, free of React (market analysis, alerts, ledger, storage, API clients)
+- `config/tools.ts`: the list of tools behind the menus and home page
+- `public/`: manifest, icons and the service worker, copied as is into the build
 
-1.  Push your code to a GitHub repository.
-2.  Go to **Settings** > **Pages**.
-3.  Under **Build and deployment**, select **GitHub Actions** as the source.
-4.  The included workflow (`.github/workflows/deploy.yml`) will automatically build and deploy your site on every push to the `main` branch.
+Saved data goes through `services/storage.ts`. When you change the shape of something saved,
+bump `SCHEMA_VERSION` there and add a migration step.
 
-## 🧰 Tech Stack
+## Deployment
 
--   **Framework**: [React](https://react.dev/) + [Vite](https://vitejs.dev/)
--   **Language**: [TypeScript](https://www.typescriptlang.org/)
--   **Styling**: [Tailwind CSS](https://tailwindcss.com/)
--   **Icons**: [Lucide React](https://lucide.dev/)
--   **Data Source**: [OSRS Wiki Real-time Prices API](https://oldschool.runescape.wiki/w/RuneScape:Real-time_Prices)
--   **Player Stats**: [Wise Old Man API](https://docs.wiseoldman.net/), falling back to the official hiscores via a CORS proxy
+Pushes to `main` build and deploy to GitHub Pages through `.github/workflows/deploy.yml`,
+after the type check, lint and tests pass. In the repository settings, set **Pages > Build and
+deployment > Source** to **GitHub Actions**.
 
-## 🤝 Contributing
+## Data sources
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+- [OSRS Wiki real-time prices API](https://oldschool.runescape.wiki/w/RuneScape:Real-time_Prices)
+- [Wise Old Man API](https://docs.wiseoldman.net/), falling back to the official hiscores through a CORS proxy
+- Item icons from the RuneLite cache
 
-## 📄 License
+## License
 
-This project is open source and available under the [MIT License](LICENSE).
-
----
-
-*Note: This application is not affiliated with Jagex or Old School RuneScape.*
+[MIT](LICENSE). Not affiliated with Jagex or Old School RuneScape.

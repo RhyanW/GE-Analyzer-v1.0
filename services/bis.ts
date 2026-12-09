@@ -151,7 +151,7 @@ export const calculateBestInSlot = async (
         // Offense Focus (Default)
         let rawScore = 0;
         switch (style) {
-            case CombatStyle.MELEE:
+            case CombatStyle.MELEE: {
                 let attackBonus = 0;
                 switch (attackType) {
                     case AttackType.STAB: attackBonus = s.attack_stab; break;
@@ -161,6 +161,7 @@ export const calculateBestInSlot = async (
                 }
                 rawScore = (s.melee_strength * 4) + attackBonus;
                 break;
+            }
             case CombatStyle.RANGED:
                 rawScore = (s.ranged_strength * 4) + s.attack_ranged;
                 break;
@@ -187,7 +188,7 @@ export const calculateBestInSlot = async (
         SlotType.LEGS, SlotType.HANDS, SlotType.FEET, SlotType.RING
     ];
 
-    let currentGear: Record<string, EquipableItem | null> = {};
+    const currentGear: Record<string, EquipableItem | null> = {};
     targetSlots.forEach(s => currentGear[s] = null);
 
     let currentCost = 0;

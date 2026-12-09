@@ -6,12 +6,13 @@ import { toolForPath } from '../config/tools';
 import { BOSSES, dropVersions, loadLoot, ValuedDrop } from '../services/loot';
 import { searchWikiTitles, wikiUrl } from '../services/wiki';
 import { formatCompact } from '../utils/format';
+import { KEYS, readString, writeString } from '../services/storage';
 
 const rarityLabel = (chance: number) => (chance >= 1 ? 'Always' : `1/${(1 / chance).toLocaleString(undefined, { maximumFractionDigits: chance > 0.01 ? 1 : 0 })}`);
 const versionLabel = (v: string) => (v.includes('#') ? v.split('#')[1] : v);
 
 const BossLootPage: React.FC = () => {
-    const [boss, setBoss] = useState(() => localStorage.getItem('osrs_loot_boss') || 'Vorkath');
+    const [boss, setBoss] = useState(() => readString(KEYS.lootBoss) || 'Vorkath');
     const [custom, setCustom] = useState('');
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [kph, setKph] = useState<number>(() => BOSSES.find(b => b.name === boss)?.killsPerHour ?? 20);
@@ -23,7 +24,7 @@ const BossLootPage: React.FC = () => {
 
     useEffect(() => {
         let cancelled = false;
-        localStorage.setItem('osrs_loot_boss', boss);
+        writeString(KEYS.lootBoss, boss);
         setLoading(true);
         setError(null);
         setDrops(null);

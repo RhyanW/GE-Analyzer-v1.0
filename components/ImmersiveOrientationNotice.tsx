@@ -27,12 +27,17 @@ const ImmersiveOrientationNotice: React.FC = () => {
             }
         };
 
-        const interval = setInterval(checkState, 200); // Fast check
+        // Re-check when a modal locks body scroll or a wide view mounts, instead of polling
+        checkState();
+        if (!isMobile) return () => setMounted(false);
+        const observer = new MutationObserver(checkState);
+        observer.observe(document.body, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true });
         return () => {
             setMounted(false);
-            clearInterval(interval);
+            observer.disconnect();
+            document.body.removeAttribute('data-orientation-locked');
         };
-    }, [orientation]);
+    }, [orientation, isMobile]);
 
     if (!isBlocked || !mounted) return null;
 

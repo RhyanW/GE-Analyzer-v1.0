@@ -1,6 +1,7 @@
 import { bucketQuery } from './wiki';
 import { QUESTS as LOCAL_QUESTS } from './questData';
 import { PlayerStats } from '../types';
+import { KEYS, readJson, writeJson } from './storage';
 
 export interface SkillRequirement { skill: string; level: number; boostable: boolean }
 
@@ -112,11 +113,11 @@ export const questPointsFor = (quests: QuestInfo[], completed: Set<string>) =>
     quests.reduce((sum, q) => sum + (completed.has(q.name) ? q.questPoints ?? 0 : 0), 0);
 
 // Completed quests are ticked by the user and kept on this device
-const COMPLETED_KEY = 'osrs_completed_quests';
 export const loadCompleted = (): Set<string> => {
-    try { return new Set(JSON.parse(localStorage.getItem(COMPLETED_KEY) || '[]')); } catch { return new Set(); }
+    const list = readJson<unknown>(KEYS.completedQuests, []);
+    return new Set(Array.isArray(list) ? list.filter((q): q is string => typeof q === 'string') : []);
 };
 export const saveCompleted = (done: Set<string>) => {
-    localStorage.setItem(COMPLETED_KEY, JSON.stringify([...done]));
+    writeJson(KEYS.completedQuests, [...done]);
     window.dispatchEvent(new CustomEvent('completedQuestsUpdated'));
 };

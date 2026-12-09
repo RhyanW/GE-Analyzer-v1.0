@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { PlayerStats, SkillData } from '../types';
-import { Trophy, Clock, Star, X, ExternalLink, Calculator, Lock, Calendar, ChevronRight, Settings, Search, ChevronDown } from 'lucide-react';
+import { Trophy, Clock, Star, X, ExternalLink, Calculator, Lock, Settings, ChevronDown } from 'lucide-react';
 import { getNextLevelXp, getXpForLevel, XP_RATES } from '../services/osrs';
-import { SKILL_ACTIONS, SKILL_UNLOCKS, SKILL_PRESETS, WEAPON_DATA, getCombatLevel, UnlockCategory, POPULAR_GOALS, Goal } from '../services/skillData';
+import { SKILL_UNLOCKS, SKILL_PRESETS, WEAPON_DATA, getCombatLevel, POPULAR_GOALS } from '../services/skillData';
 
 interface PlayerStatsDisplayProps {
     stats: PlayerStats;
@@ -288,7 +288,7 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
             ) : (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 animate-fade-in">
                     {POPULAR_GOALS.map((goal, i) => {
-                        const allMet = goal.requirements.every(req => activeStats[req.skill].level >= req.level);
+                        const allMet = goal.requirements.every(req => (activeStats[req.skill]?.level ?? 1) >= req.level);
                         return (
                             <div key={i} className={`card flex flex-col gap-3 p-4 ${allMet ? 'border-osrs-green/40' : ''}`}>
                                 <div className="flex items-start justify-between gap-3">
@@ -305,7 +305,7 @@ const PlayerStatsDisplay: React.FC<PlayerStatsDisplayProps> = ({ stats, username
                                 </div>
                                 <div className="grid grid-cols-2 gap-2">
                                     {goal.requirements.map((req, r) => {
-                                        const currentLevel = activeStats[req.skill].level;
+                                        const currentLevel = activeStats[req.skill]?.level ?? 1;
                                         const isMet = currentLevel >= req.level;
                                         return (
                                             <div key={r} className="flex items-center gap-2 rounded-md bg-osrs-bg/50 px-2.5 py-2">

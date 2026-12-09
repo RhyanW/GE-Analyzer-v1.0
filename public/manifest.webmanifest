@@ -1,0 +1,19 @@
+{
+  "name": "OSRS Master Suite",
+  "short_name": "OSRS Suite",
+  "description": "Grand Exchange flipping, investing, progress tracking and combat tools for Old School RuneScape.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#120f0c",
+  "theme_color": "#120f0c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Flipper", "url": "./#/flipper" },
+    { "name": "Profit & Loss", "url": "./#/ledger" }
+  ]
+}

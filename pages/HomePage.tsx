@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, ArrowRight, ShieldCheck, Zap } from 'lucide-react';
 import { SECTIONS, ToolDefinition, itemIconUrl, toolsInSection } from '../config/tools';
+import WatchlistPanel from '../components/WatchlistPanel';
 
 const ToolCard: React.FC<{ tool: ToolDefinition }> = ({ tool }) => (
     <Link
@@ -63,6 +64,8 @@ const HomePage: React.FC = () => {
                 </div>
             </section>
 
+            <WatchlistPanel />
+
             {/* Tools, by section */}
             <div className="space-y-10">
                 {SECTIONS.map(section => (
@@ -85,7 +88,7 @@ const HomePage: React.FC = () => {
                 {[
                     { icon: Activity, title: 'Real-time prices', text: 'Straight from the OSRS Wiki, refreshed every 5 minutes.' },
                     { icon: ShieldCheck, title: 'Tax-aware margins', text: '2% GE tax with the 5M cap and under-50 gp exemption.' },
-                    { icon: Zap, title: 'Runs in your browser', text: 'No account, no API key. Alerts and history stay on your device.' },
+                    { icon: Zap, title: 'Runs in your browser', text: <>No account, no API key. Your data stays on this device. <Link to="/data" className="text-osrs-gold hover:underline">Back it up</Link>.</> },
                 ].map(f => (
                     <div key={f.title} className="flex gap-3 rounded-lg border border-osrs-border/60 p-4">
                         <f.icon className="mt-0.5 h-5 w-5 shrink-0 text-osrs-gold" />

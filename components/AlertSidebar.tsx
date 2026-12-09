@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { getAlerts, getAlertLivePrice, removeAlert, clearNotified, getAlertSettings, saveAlertSettings, AlertSettings, getFlipHistory, addCompletedFlip, clearFlipHistory } from '../services/alerts';
-import { calculateGeTax, breakEvenSellPrice } from '../utils/tax';
+import { getAlerts, getAlertLivePrice, removeAlert, clearNotified, getAlertSettings, saveAlertSettings, AlertSettings, getFlipHistory, clearFlipHistory, markTrackedFlipSold, trackedFlipStats } from '../services/alerts';
+import { breakEvenSellPrice } from '../utils/tax';
 import { PriceAlert, WikiPriceData, AlertCategory, AlertType, CompletedFlip } from '../types';
 import { Bell, X, Trash2, Search, Settings, Volume2, VolumeX, Link, Coins, DollarSign, ShieldCheck, ArrowRight } from 'lucide-react';
 
@@ -36,8 +36,6 @@ const AlertSidebar: React.FC = () => {
         }
         setPrevAlertCount(newAlerts.length);
     };
-
-    const handleToggleSidebar = () => setIsOpen(!isOpen);
 
     useEffect(() => {
         window.dispatchEvent(new CustomEvent('sidebarState', { detail: { isOpen } }));
@@ -103,17 +101,8 @@ const AlertSidebar: React.FC = () => {
     };
 
     const calculateProfit = (alert: PriceAlert) => {
-        if (!alert.isTrackingFlip || !alert.purchasePrice || !alert.quantity) return null;
-
-        const current = getCurrentPrice(alert);
-        if (!current) return null;
-
-        const netSalePrice = current - calculateGeTax(current);
-        const totalProfit = (netSalePrice - alert.purchasePrice) * alert.quantity;
-        const roi = ((netSalePrice - alert.purchasePrice) / alert.purchasePrice) * 100;
-        const breakEven = breakEvenSellPrice(alert.purchasePrice);
-
-        return { totalProfit, roi, breakEven, current };
+        const stats = trackedFlipStats(alert, getCurrentPrice(alert));
+        return stats && { ...stats, breakEven: breakEvenSellPrice(alert.purchasePrice!) };
     };
 
     const calculateDistance = (alert: PriceAlert) => {
@@ -130,20 +119,8 @@ const AlertSidebar: React.FC = () => {
     };
 
     const handleMarkAsSold = (alert: PriceAlert) => {
-        const stats = calculateProfit(alert);
-        if (!stats) return;
-
-        addCompletedFlip({
-            id: alert.id,
-            name: alert.name,
-            purchasePrice: alert.purchasePrice!,
-            sellPrice: stats.current,
-            quantity: alert.quantity!,
-            profit: Math.floor(stats.totalProfit),
-            roi: stats.roi
-        });
-
-        removeAlert(alert.id, alert.targetPrice);
+        const current = getCurrentPrice(alert);
+        if (current) markTrackedFlipSold(alert, current);
     };
 
     const sessionProfit = useMemo(() => {
@@ -276,6 +253,11 @@ const AlertSidebar: React.FC = () => {
                                     />
                                     <p className="text-xs text-gray-500">Posts a message when an alert triggers while this page is open.</p>
                                 </div>
+
+                                <p className="rounded-lg border border-osrs-border/70 p-3 text-xs leading-relaxed text-gray-500">
+                                    Prices are checked every minute while this app is open in a tab, including a background tab.
+                                    Once every tab is closed nothing is checked, so alerts can't reach you. Install the app or keep a tab pinned.
+                                </p>
 
                                 <button onClick={() => setShowSettings(false)} className="btn-secondary w-full">Back to alerts</button>
                             </div>

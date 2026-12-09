@@ -1,5 +1,5 @@
 import {
-    Activity, BarChart3, Coins, Crosshair, Gem, Home, LineChart, LucideIcon,
+    Activity, BarChart3, Coins, Crosshair, Database, Gem, Home, LineChart, LucideIcon,
     PiggyBank, ScrollText, Skull, Sparkles, Swords, Target, Trophy, Wallet,
 } from 'lucide-react';
 
@@ -25,6 +25,13 @@ export const itemIconUrl = (id: number) => `https://static.runelite.net/cache/it
 export const HOME: ToolDefinition = {
     path: '/', label: 'Home', title: 'Home', description: '', icon: Home,
     accent: 'text-osrs-gold', accentRgb: 'var(--c-gold)',
+};
+
+/** The backup and restore page: not a tool, so not in TOOLS or the menus. */
+export const DATA_PAGE: ToolDefinition = {
+    path: '/data', label: 'Your data', title: 'Your data',
+    description: 'Everything this app saves lives in this browser. Back it up, move it to another device, or clear it.',
+    icon: Database, accent: 'text-osrs-gold', accentRgb: 'var(--c-gold)',
 };
 
 const GOLD = { accent: 'text-osrs-gold', accentRgb: 'var(--c-gold)' };

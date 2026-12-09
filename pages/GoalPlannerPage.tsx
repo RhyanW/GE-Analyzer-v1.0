@@ -11,13 +11,11 @@ import { buildPlan, Goal, goalKey, goalLabel, PRESETS } from '../services/goals'
 import { achievementDiaries } from '../utils/achievementDiaries';
 import { wikiUrl } from '../services/wiki';
 import { formatCompact, formatHours } from '../utils/format';
+import { KEYS, readJson, writeJson } from '../services/storage';
 
-const GOALS_KEY = 'osrs_goals';
-const RATES_KEY = 'osrs_goal_rates';
-
-const load = <T,>(key: string, fallback: T): T => {
-    try { return JSON.parse(localStorage.getItem(key) || '') as T; } catch { return fallback; }
-};
+const GOALS_KEY = KEYS.goals;
+const RATES_KEY = KEYS.goalRates;
+const load = readJson;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const skillIcon = (skill: string) => `https://oldschool.runescape.wiki/images/${cap(skill)}_icon.png`;
@@ -107,8 +105,8 @@ const GoalPlannerPage: React.FC = () => {
         window.addEventListener('completedQuestsUpdated', refresh);
         return () => window.removeEventListener('completedQuestsUpdated', refresh);
     }, []);
-    useEffect(() => { localStorage.setItem(GOALS_KEY, JSON.stringify(goals)); }, [goals]);
-    useEffect(() => { localStorage.setItem(RATES_KEY, JSON.stringify(rates)); }, [rates]);
+    useEffect(() => { writeJson(GOALS_KEY, goals); }, [goals]);
+    useEffect(() => { writeJson(RATES_KEY, rates); }, [rates]);
 
     const addGoals = (add: Goal[]) => setGoals(prev => {
         const map = new Map(prev.map(g => [goalKey(g), g]));

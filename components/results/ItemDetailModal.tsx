@@ -8,6 +8,7 @@ import { ChartPoint, PriceChart, RangePicker, TimeRange, VolumeChart } from './P
 import { formatK } from './format';
 import { getItemPriceHistory } from '../../services/osrs';
 import { ParsedItem, PriceHistorySummary } from '../../types';
+import WatchButton from '../WatchButton';
 
 type Timestep = '5m' | '1h' | '6h' | '24h';
 
@@ -168,6 +169,7 @@ const ItemDetailModal: React.FC<Props> = ({ item, isAlch, history, historyLoadin
                 <NotebookPen className="h-4 w-4" /> Log trade
               </button>
             )}
+            <WatchButton item={item} withLabel className="btn-secondary py-2 text-sm" />
             <button type="button" onClick={() => onAlert(item)} className="btn-secondary py-2 text-sm">
               <Bell className="h-4 w-4" /> Price alert
             </button>

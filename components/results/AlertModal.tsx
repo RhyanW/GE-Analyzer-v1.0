@@ -73,7 +73,7 @@ const AlertModal: React.FC<Props> = ({ item, activeAlerts, onClose }) => {
           <ItemIcon name={item.name} id={item.id} />
           <div className="flex-1">
             <h2 className="text-lg font-semibold text-osrs-text leading-tight">{item.name}</h2>
-            {item.volume < 1000 && (
+            {(item.volume ?? 0) < 1000 && (
               <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-osrs-orange">
                 <AlertTriangle size={11} /> Low volume: alerts may be slow to trigger
               </p>
@@ -152,6 +152,10 @@ const AlertModal: React.FC<Props> = ({ item, activeAlerts, onClose }) => {
             <button type="button" onClick={() => setTarget(t => Math.max(0, t - 1000))} className="chip !text-[11px] font-mono ml-auto">-1k</button>
           </div>
         </div>
+
+        <p className="text-[11px] leading-relaxed text-gray-500">
+          Checked every minute while this app is open in a tab. Nothing is checked once every tab is closed.
+        </p>
       </div>
 
       <div className="px-5 py-4 bg-osrs-card border-t border-osrs-border flex gap-3">
