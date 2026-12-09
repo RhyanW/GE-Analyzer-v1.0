@@ -132,6 +132,9 @@
     @apply inline-flex items-center gap-1 rounded-md border border-osrs-border bg-osrs-raised px-2.5 py-1
       text-xs font-medium text-gray-300 transition-colors hover:border-osrs-gold/50 hover:text-osrs-gold;
   }
+  .chip.is-active {
+    @apply border-osrs-gold/60 bg-osrs-gold/15 text-osrs-gold;
+  }
   /* Segmented toggle: wrap buttons in .segmented, mark the active one with .is-active */
   .segmented {
     @apply flex gap-1 rounded-lg border border-osrs-border bg-osrs-bg/70 p-1;

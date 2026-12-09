@@ -4,6 +4,7 @@ import { PriceHistorySummary } from '../types';
 import { describeHistory } from '../services/history';
 
 const MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TONE = { good: 'text-osrs-green', bad: 'text-osrs-red', neutral: 'text-gray-400' } as const;
 const TONE_BADGE = { good: 'bg-osrs-green/10 text-osrs-green', bad: 'bg-osrs-red/10 text-osrs-red', neutral: 'bg-white/5 text-gray-400' } as const;
 
@@ -99,21 +100,37 @@ const YearOutlook: React.FC<YearOutlookProps> = ({ history, loading, variant = '
 
             {/* Average price by month */}
             <div className="mt-4">
-                <p className="mb-2 text-[11px] text-gray-500">Average price by month</p>
-                <div className="flex h-20 items-end gap-1">
-                    {history.monthly.map((m, i) => {
-                        const h = m === null ? 0 : mMax === mMin ? 60 : 15 + ((m - mMin) / (mMax - mMin)) * 85;
+                <div className="mb-2 flex items-baseline justify-between text-[11px] text-gray-500">
+                    <span>Average price by month</span>
+                    {known.length > 0 && <span className="font-mono">{gp(mMin)} – {gp(mMax)}</span>}
+                </div>
+                {/* Oldest month on the left, the current month on the right */}
+                <div className="flex h-24 gap-1">
+                    {Array.from({ length: 12 }, (_, k) => (thisMonth + 1 + k) % 12).map(i => {
+                        const m = history.monthly[i];
+                        const h = m === null ? 0 : mMax === mMin ? 60 : 12 + ((m - mMin) / (mMax - mMin)) * 88;
+                        const isLow = m !== null && m === mMin && mMax > mMin;
+                        const isHigh = m !== null && m === mMax && mMax > mMin;
                         return (
-                            <div key={i} className="flex flex-1 flex-col items-center gap-1" title={m === null ? 'No data' : `${gp(m)} gp`}>
-                                <div
-                                    className={`w-full rounded-t ${i === thisMonth ? 'bg-osrs-gold' : 'bg-osrs-border-strong'}`}
-                                    style={{ height: `${h}%` }}
-                                />
+                            <div key={i} className="group flex h-full flex-1 flex-col items-center gap-1" title={`${MONTH_NAMES[i]}: ${m === null ? 'no trades' : `${gp(m)} gp`}`}>
+                                <div className="relative w-full flex-1">
+                                    <div
+                                        data-bar
+                                        className={`absolute inset-x-0 bottom-0 rounded-t transition-colors ${
+                                            m === null ? '' : i === thisMonth ? 'bg-osrs-gold' : isLow ? 'bg-osrs-green/70' : isHigh ? 'bg-osrs-red/70' : 'bg-osrs-border-strong group-hover:bg-gray-500'
+                                        }`}
+                                        style={{ height: `${h}%` }}
+                                    />
+                                    {m === null && <div className="absolute inset-x-0 bottom-0 border-b border-dashed border-osrs-border" />}
+                                </div>
                                 <span className={`text-[10px] ${i === thisMonth ? 'text-osrs-gold' : 'text-gray-500'}`}>{MONTHS[i]}</span>
                             </div>
                         );
                     })}
                 </div>
+                <p className="mt-1.5 text-[10px] text-gray-600">
+                    <span className="text-osrs-green">■</span> cheapest month · <span className="text-osrs-red">■</span> dearest month · <span className="text-osrs-gold">■</span> this month. Hover a bar for its price.
+                </p>
             </div>
 
             {d.seasonal && (

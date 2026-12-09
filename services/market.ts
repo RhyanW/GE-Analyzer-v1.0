@@ -90,6 +90,42 @@ export const realisticPrices = (latestLow: number, latestHigh: number, avg: Aver
 /**
  * Core Algorithm
  */
+/**
+ * Item name search. Commas separate alternatives ("whip, godsword"); within one, every word must
+ * appear in the name, in any order ("rune plate" matches "Rune platebody").
+ */
+export const matchesItemQuery = (name: string, query: string): boolean => {
+  const lower = name.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(',')
+    .map(t => t.trim().split(/\s+/).filter(Boolean))
+    .filter(words => words.length > 0)
+    .some(words => words.every(w => lower.includes(w)));
+};
+
+/** Best matches first: exact, then prefix, then a word starting with it, then anywhere. */
+export const rankItemMatches = <T extends { name: string }>(items: T[], query: string, limit = 8): T[] => {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const scored: Array<{ item: T; score: number }> = [];
+  for (const item of items) {
+    const name = item.name.toLowerCase();
+    let score: number;
+    if (name === q) score = 0;
+    else if (name.startsWith(q)) score = 1;
+    else if (name.includes(' ' + q) || name.includes('(' + q)) score = 2;
+    else if (name.includes(q)) score = 3;
+    else if (matchesItemQuery(name, q)) score = 4;
+    else continue;
+    scored.push({ item, score });
+  }
+  return scored
+    .sort((a, b) => a.score - b.score || a.item.name.length - b.item.name.length || a.item.name.localeCompare(b.item.name))
+    .slice(0, limit)
+    .map(s => s.item);
+};
+
 export const analyzeMarket = async (settings: FlipSettings): Promise<MarketResponseData> => {
   const [mapping, pricesData, volumeData, hourData] = await Promise.all([
     fetchItemMapping(),
@@ -108,15 +144,16 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
 
   // 2. Filter & Calculate
   for (const item of mapping) {
-    // Filter: Specific Item Name (check first for efficiency)
-    if (settings.itemName && settings.itemName.trim() !== "") {
-      if (!item.name.toLowerCase().includes(settings.itemName.toLowerCase())) continue;
+    // Filter: item name (check first for efficiency)
+    const query = settings.itemName?.trim() ?? '';
+    if (query) {
+      if (settings.itemExact ? item.name.toLowerCase() !== query.toLowerCase() : !matchesItemQuery(item.name, query)) continue;
     }
 
     const priceData = prices[item.id];
 
-    // Check if we are in specific search mode
-    const isSpecificItemSearch = settings.itemName && settings.itemName.trim() !== "";
+    // Searching by name shows matches even when they aren't profitable right now
+    const isSpecificItemSearch = query !== '';
 
     // Basic Validity Checks
 
@@ -235,6 +272,15 @@ export const analyzeMarket = async (settings: FlipSettings): Promise<MarketRespo
         if (!isModeratelyLiquid) continue;
       }
       // High Risk: Accepts anything (Illiquid, High Volatility)
+    }
+
+    // Filters chosen in the form. An exact item pick always shows, so its numbers can be checked.
+    if (!settings.itemExact) {
+      if (settings.minProfit && profit < settings.minProfit) continue;
+      if (settings.minRoi && roi < settings.minRoi) continue;
+      if (settings.maxPrice && buyPrice > settings.maxPrice) continue;
+      if (settings.minVolume && volume24h < settings.minVolume) continue;
+      if (settings.minLimit && (item.limit ?? 0) < settings.minLimit) continue;
     }
 
     // Calculate Hourly Profit

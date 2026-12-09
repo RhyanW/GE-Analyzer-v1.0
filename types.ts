@@ -34,8 +34,17 @@ export interface FlipSettings {
   risk: RiskLevel;
   strategy: StrategyType;
   itemName?: string;
+  /** itemName is one item picked from the list, so match it exactly */
+  itemExact?: boolean;
   username?: string;
   resultCount: number;
+  /** Optional filters applied before the top results are picked */
+  minProfit?: number;
+  /** Percent */
+  minRoi?: number;
+  maxPrice?: number;
+  minVolume?: number;
+  minLimit?: number;
 }
 
 export interface ParsedItem {

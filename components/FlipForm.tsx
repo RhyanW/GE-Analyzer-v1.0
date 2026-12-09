@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { MembershipStatus, RiskLevel, FlipSettings, StrategyType } from '../types';
-import { Search, Loader2, User, X, SlidersHorizontal } from 'lucide-react';
-import { fetchItemMapping } from '../services/market';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { MembershipStatus, RiskLevel, FlipSettings, StrategyType, WikiItemMapping } from '../types';
+import { Search, Loader2, User, X, SlidersHorizontal, ChevronDown, RotateCcw, Star } from 'lucide-react';
+import { fetchItemMapping, fetchLatestPrices, rankItemMatches } from '../services/market';
+import { ItemImg } from './ui';
+import { formatCompact, parseGP } from '../utils/format';
 
 interface FlipFormProps {
   onSearch: (settings: FlipSettings) => void;
@@ -16,13 +18,38 @@ const RISK_OPTIONS: Array<{ value: RiskLevel; label: string; hint: string; alchH
   { value: RiskLevel.HIGH, label: 'High', hint: 'Anything goes, incl. illiquid items', alchHint: 'Include low-volume items' },
 ];
 
-const BUDGET_PRESETS = [1_000_000, 10_000_000, 100_000_000, 500_000_000, 1_000_000_000];
+const BUDGET_PRESETS = [1_000_000, 10_000_000, 50_000_000, 100_000_000, 500_000_000, 1_000_000_000];
 
-const formatShort = (num: number) => {
-  if (num >= 1e9) return +(num / 1e9).toFixed(2) + 'B';
-  if (num >= 1e6) return +(num / 1e6).toFixed(1) + 'M';
-  if (num >= 1e3) return +(num / 1e3).toFixed(1) + 'K';
-  return num.toString();
+/** Optional filters, kept as typed so "10k" stays "10k" while editing. */
+interface FilterInputs { minProfit: string; minRoi: string; maxPrice: string; minVolume: string; minLimit: string }
+const NO_FILTERS: FilterInputs = { minProfit: '', minRoi: '', maxPrice: '', minVolume: '', minLimit: '' };
+
+const FILTER_FIELDS: Array<{ key: keyof FilterInputs; label: string; placeholder: string; hint: string; alch?: boolean }> = [
+  { key: 'minProfit', label: 'Min margin', placeholder: 'e.g. 500', hint: 'gp per item after tax', alch: true },
+  { key: 'minRoi', label: 'Min ROI %', placeholder: 'e.g. 2', hint: 'margin as % of buy price' },
+  { key: 'maxPrice', label: 'Max price', placeholder: 'e.g. 5m', hint: 'per item', alch: true },
+  { key: 'minVolume', label: 'Min daily volume', placeholder: 'e.g. 10k', hint: 'trades in 24 hours', alch: true },
+  { key: 'minLimit', label: 'Min buy limit', placeholder: 'e.g. 100', hint: 'per 4 hours', alch: true },
+];
+
+interface SavedForm {
+  budget: string;
+  membership: MembershipStatus;
+  risk: RiskLevel;
+  resultCount: number;
+  filters: FilterInputs;
+  username?: string;
+}
+
+const storageKey = (strategy: StrategyType) => `osrs_scan_form_${strategy}`;
+const loadSaved = (strategy: StrategyType): Partial<SavedForm> => {
+  try { return JSON.parse(localStorage.getItem(storageKey(strategy)) || '{}'); } catch { return {}; }
+};
+
+const toNumber = (value: string) => (value.trim() ? parseGP(value) : undefined);
+const toPercent = (value: string) => {
+  const n = parseFloat(value);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
 };
 
 const FlipForm: React.FC<FlipFormProps> = ({
@@ -31,37 +58,42 @@ const FlipForm: React.FC<FlipFormProps> = ({
   hideStrategySelector = false,
   initialStrategy = StrategyType.FLIPPING
 }) => {
-  const [budget, setBudget] = useState<number>(0);
-  const [membership, setMembership] = useState<MembershipStatus>(MembershipStatus.P2P);
-  const [risk, setRisk] = useState<RiskLevel>(RiskLevel.MEDIUM);
   const [strategy, setStrategy] = useState<StrategyType>(initialStrategy);
+  const saved = useMemo(() => loadSaved(strategy), [strategy]);
+  const [budgetInput, setBudgetInput] = useState<string>(saved.budget ?? '');
+  const [membership, setMembership] = useState<MembershipStatus>(saved.membership ?? MembershipStatus.P2P);
+  const [risk, setRisk] = useState<RiskLevel>(saved.risk ?? RiskLevel.MEDIUM);
+  const [resultCount, setResultCount] = useState<number>(saved.resultCount ?? 100);
+  const [filters, setFilters] = useState<FilterInputs>({ ...NO_FILTERS, ...saved.filters });
+  const [username, setUsername] = useState<string>(saved.username ?? localStorage.getItem('osrs_username') ?? '');
+  const [showFilters, setShowFilters] = useState(() => Object.values(saved.filters ?? {}).some(Boolean));
   const [itemName, setItemName] = useState<string>('');
-  const [username, setUsername] = useState<string>('');
-  const [resultCount, setResultCount] = useState<number>(100);
+  const [itemExact, setItemExact] = useState(false);
   const [budgetError, setBudgetError] = useState<boolean>(false);
 
   const isAlch = strategy === StrategyType.HIGH_ALCH;
+  const budget = parseGP(budgetInput);
 
-  // Update strategy if prop changes
   useEffect(() => {
     setStrategy(initialStrategy);
   }, [initialStrategy]);
 
-  // Autocomplete state
-  const [itemSuggestions, setItemSuggestions] = useState<string[]>([]);
+  // Autocomplete
+  const [items, setItems] = useState<WikiItemMapping[]>([]);
+  const [prices, setPrices] = useState<Record<number, { high: number | null; low: number | null }>>({});
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
-  const [allItems, setAllItems] = useState<string[]>([]);
   const autocompleteRef = useRef<HTMLDivElement>(null);
 
-  // Fetch item list on mount
   useEffect(() => {
     fetchItemMapping()
-      .then(data => setAllItems(data.map(item => item.name).sort()))
+      .then(setItems)
       .catch(error => console.error('Failed to fetch item list:', error));
+    fetchLatestPrices()
+      .then(r => setPrices(r.data))
+      .catch(() => setPrices({}));
   }, []);
 
-  // Close suggestions on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (autocompleteRef.current && !autocompleteRef.current.contains(event.target as Node)) {
@@ -72,40 +104,55 @@ const FlipForm: React.FC<FlipFormProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const suggestions = useMemo(() => {
+    // Comma-separated searches suggest for the part being typed
+    const current = itemName.split(',').pop() ?? '';
+    return current.trim().length > 0 ? rankItemMatches(items, current, 8) : [];
+  }, [items, itemName]);
+  const matchCount = useMemo(() => {
+    const q = itemName.trim();
+    if (!q || itemExact) return null;
+    return rankItemMatches(items, q, 10_000).length;
+  }, [items, itemName, itemExact]);
+
   const handleItemNameChange = (value: string) => {
     setItemName(value);
+    setItemExact(false);
     setHighlighted(-1);
-    if (value.length > 0) {
-      const filtered = allItems
-        .filter(item => item.toLowerCase().includes(value.toLowerCase()))
-        .slice(0, 8);
-      setItemSuggestions(filtered);
-      setShowSuggestions(filtered.length > 0);
-    } else {
-      setShowSuggestions(false);
-    }
+    setShowSuggestions(value.trim().length > 0);
   };
 
-  const selectSuggestion = (suggestion: string) => {
-    setItemName(suggestion);
+  const selectSuggestion = (item: WikiItemMapping) => {
+    const parts = itemName.split(',');
+    if (parts.length > 1) {
+      // Replace the part being typed and keep it a multi-item search
+      parts[parts.length - 1] = ' ' + item.name;
+      setItemName(parts.join(',').replace(/^\s+/, ''));
+      setItemExact(false);
+    } else {
+      setItemName(item.name);
+      setItemExact(true);
+    }
     setShowSuggestions(false);
   };
 
   const handleItemKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!showSuggestions) return;
+    if (!showSuggestions || suggestions.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setHighlighted(h => Math.min(h + 1, itemSuggestions.length - 1));
+      setHighlighted(h => Math.min(h + 1, suggestions.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setHighlighted(h => Math.max(h - 1, 0));
     } else if (e.key === 'Enter' && highlighted >= 0) {
       e.preventDefault();
-      selectSuggestion(itemSuggestions[highlighted]);
+      selectSuggestion(suggestions[highlighted]);
     } else if (e.key === 'Escape') {
       setShowSuggestions(false);
     }
   };
+
+  const activeFilters = FILTER_FIELDS.filter(f => (!isAlch || f.alch) && filters[f.key].trim()).length;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,11 +161,25 @@ const FlipForm: React.FC<FlipFormProps> = ({
       return;
     }
     setBudgetError(false);
-    onSearch({ budget, membership, risk, strategy, itemName, username, resultCount });
+    setShowSuggestions(false);
+    localStorage.setItem(storageKey(strategy), JSON.stringify({ budget: budgetInput, membership, risk, resultCount, filters, username } satisfies SavedForm));
+    onSearch({
+      budget, membership, risk, strategy, itemName: itemName.trim(), itemExact, username, resultCount,
+      minProfit: toNumber(filters.minProfit),
+      minRoi: isAlch ? undefined : toPercent(filters.minRoi),
+      maxPrice: toNumber(filters.maxPrice),
+      minVolume: toNumber(filters.minVolume),
+      minLimit: toNumber(filters.minLimit),
+    });
   };
 
   const accentText = isAlch ? 'text-osrs-magic' : 'text-osrs-gold';
   const activeRisk = RISK_OPTIONS.find(r => r.value === risk)!;
+  const priceOf = (id: number) => {
+    const p = prices[id];
+    const sides = [p?.high, p?.low].filter((v): v is number => typeof v === 'number' && v > 0);
+    return sides.length ? sides.reduce((a, b) => a + b, 0) / sides.length : null;
+  };
 
   return (
     <form onSubmit={handleSubmit} className="panel trim-gold mb-8 p-5 md:p-6 animate-fade-in-up">
@@ -127,7 +188,6 @@ const FlipForm: React.FC<FlipFormProps> = ({
         <h2 className="section-title">Configure scan</h2>
       </div>
 
-      {/* Strategy Selection */}
       {!hideStrategySelector && (
         <div className="mb-5">
           <span className="label">Strategy</span>
@@ -146,45 +206,45 @@ const FlipForm: React.FC<FlipFormProps> = ({
         {/* Budget */}
         <div className="lg:col-span-5">
           <label className="label" htmlFor="budget">
-            Budget <span className="normal-case tracking-normal font-mono text-osrs-gold">{budget > 0 ? formatShort(budget) : ''}</span>
+            Budget {budget > 0 && <span className="normal-case tracking-normal font-mono text-osrs-gold">{budget.toLocaleString()} gp</span>}
           </label>
           <div className="relative">
             <input
               id="budget"
-              type="number"
-              min="0"
-              step="1"
-              value={budget || ''}
+              type="text"
+              inputMode="decimal"
+              value={budgetInput}
               onChange={(e) => {
-                setBudget(Number(e.target.value));
-                if (Number(e.target.value) > 0) setBudgetError(false);
+                setBudgetInput(e.target.value);
+                if (parseGP(e.target.value) > 0) setBudgetError(false);
               }}
               className={`input pr-12 font-mono ${budgetError ? '!border-osrs-red focus:!ring-osrs-red/20' : ''}`}
-              placeholder="e.g. 10000000"
+              placeholder="e.g. 10m, 250k or 1.5b"
+              aria-invalid={budgetError}
             />
             <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-500">GP</span>
           </div>
           {budgetError && (
-            <p className="mt-1.5 text-xs font-medium text-osrs-red">Enter a budget above 0 to scan the market.</p>
+            <p className="mt-1.5 text-xs font-medium text-osrs-red">Enter a budget, like 10m or 500k.</p>
           )}
           <div className="mt-2 flex flex-wrap gap-1.5">
             {BUDGET_PRESETS.map((amt) => (
-              <button type="button" key={amt} onClick={() => { setBudget(prev => prev + amt); setBudgetError(false); }} className="chip font-mono">
-                +{formatShort(amt)}
+              <button
+                type="button"
+                key={amt}
+                onClick={() => { setBudgetInput(formatCompact(amt).toLowerCase()); setBudgetError(false); }}
+                className={`chip font-mono ${budget === amt ? 'is-active' : ''}`}
+              >
+                {formatCompact(amt)}
               </button>
             ))}
-            {budget > 0 && (
-              <button type="button" onClick={() => setBudget(0)} className="chip text-gray-500">
-                Clear
-              </button>
-            )}
           </div>
         </div>
 
         {/* Item search */}
         <div className={isAlch ? 'lg:col-span-4' : 'lg:col-span-7'}>
           <label className="label" htmlFor="item-search">
-            Specific item <span className="normal-case tracking-normal font-normal text-gray-600">optional</span>
+            Items <span className="normal-case tracking-normal font-normal text-gray-600">optional</span>
           </label>
           <div className="relative" ref={autocompleteRef}>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
@@ -194,45 +254,57 @@ const FlipForm: React.FC<FlipFormProps> = ({
               value={itemName}
               onChange={(e) => handleItemNameChange(e.target.value)}
               onKeyDown={handleItemKeyDown}
-              onFocus={() => itemName.length > 0 && itemSuggestions.length > 0 && setShowSuggestions(true)}
+              onFocus={() => itemName.trim() && !itemExact && setShowSuggestions(true)}
               className="input pl-10 pr-10"
-              placeholder="e.g. Abyssal whip"
+              placeholder="e.g. Abyssal whip, godsword, rune plate"
               autoComplete="off"
               role="combobox"
-              aria-expanded={showSuggestions}
+              aria-expanded={showSuggestions && suggestions.length > 0}
+              aria-controls="item-suggestions"
             />
             {itemName && (
               <button
                 type="button"
-                aria-label="Clear item"
-                onClick={() => { setItemName(''); setShowSuggestions(false); }}
+                aria-label="Clear items"
+                onClick={() => { setItemName(''); setItemExact(false); setShowSuggestions(false); }}
                 className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-0.5 text-gray-500 hover:text-osrs-text"
               >
                 <X className="h-4 w-4" />
               </button>
             )}
 
-            {showSuggestions && itemSuggestions.length > 0 && (
-              <ul className="absolute z-50 mt-1.5 max-h-64 w-full overflow-y-auto rounded-lg border border-osrs-border-strong bg-osrs-card py-1 shadow-2xl" role="listbox">
-                {itemSuggestions.map((suggestion, idx) => (
-                  <li
-                    key={suggestion}
-                    role="option"
-                    aria-selected={idx === highlighted}
-                    onMouseDown={(e) => { e.preventDefault(); selectSuggestion(suggestion); }}
-                    onMouseEnter={() => setHighlighted(idx)}
-                    className={`cursor-pointer px-4 py-2 text-sm transition-colors ${idx === highlighted ? 'bg-osrs-gold/15 text-osrs-gold' : 'text-gray-200'}`}
-                  >
-                    {suggestion}
-                  </li>
-                ))}
+            {showSuggestions && suggestions.length > 0 && (
+              <ul id="item-suggestions" className="absolute z-50 mt-1.5 max-h-80 w-full overflow-y-auto rounded-lg border border-osrs-border-strong bg-osrs-card py-1 shadow-2xl" role="listbox">
+                {suggestions.map((item, idx) => {
+                  const price = priceOf(item.id);
+                  return (
+                    <li
+                      key={item.id}
+                      role="option"
+                      aria-selected={idx === highlighted}
+                      onMouseDown={(e) => { e.preventDefault(); selectSuggestion(item); }}
+                      onMouseEnter={() => setHighlighted(idx)}
+                      className={`flex cursor-pointer items-center gap-3 px-3 py-1.5 text-sm transition-colors ${idx === highlighted ? 'bg-osrs-gold/15 text-osrs-gold' : 'text-gray-200'}`}
+                    >
+                      <ItemImg id={item.id} size={24} />
+                      <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                      {item.members && <Star className="h-3 w-3 shrink-0 fill-osrs-gold/40 text-osrs-gold/70" aria-label="Members" />}
+                      <span className="shrink-0 font-mono text-xs text-gray-500">{price ? `${formatCompact(price)} gp` : '–'}</span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
-          <p className="mt-1.5 text-xs text-gray-600">Leave empty to scan every tradeable item.</p>
+          <p className="mt-1.5 text-xs text-gray-600">
+            {itemExact
+              ? <>Exact item. <button type="button" className="text-osrs-gold hover:underline" onClick={() => setItemExact(false)}>Include variants</button></>
+              : matchCount !== null
+                ? <>Scans <span className="font-mono text-gray-400">{matchCount.toLocaleString()}</span> matching item{matchCount === 1 ? '' : 's'}. Separate searches with commas.</>
+                : 'Leave empty to scan every tradeable item, or pick one, or type part of a name.'}
+          </p>
         </div>
 
-        {/* Username (alchemy only, for XP estimates) */}
         {isAlch && (
           <div className="lg:col-span-3">
             <label className="label" htmlFor="rsn">
@@ -293,18 +365,58 @@ const FlipForm: React.FC<FlipFormProps> = ({
           <input
             id="result-count"
             type="range"
-            min="3"
+            min="10"
             max="500"
-            step="1"
+            step="10"
             value={resultCount}
             onChange={(e) => setResultCount(Number(e.target.value))}
             className="w-full cursor-pointer"
           />
           <div className="mt-1 flex justify-between text-[10px] text-gray-600">
-            <span>3</span>
+            <span>10</span>
             <span>500</span>
           </div>
         </div>
+      </div>
+
+      {/* Extra filters, applied before the top results are picked */}
+      <div className="mt-5 border-t border-osrs-border pt-4">
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setShowFilters(v => !v)}
+            className="flex items-center gap-2 text-sm font-semibold text-gray-300 hover:text-osrs-text"
+            aria-expanded={showFilters}
+          >
+            <ChevronDown className={`h-4 w-4 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
+            More filters
+            {activeFilters > 0 && <span className={`badge ${isAlch ? 'bg-osrs-magic/15 text-osrs-magic' : 'bg-osrs-gold/15 text-osrs-gold'}`}>{activeFilters} on</span>}
+          </button>
+          {activeFilters > 0 && (
+            <button type="button" onClick={() => setFilters(NO_FILTERS)} className="flex items-center gap-1 text-xs text-gray-500 hover:text-osrs-text">
+              <RotateCcw className="h-3 w-3" /> Reset
+            </button>
+          )}
+        </div>
+        {showFilters && (
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {FILTER_FIELDS.filter(f => !isAlch || f.alch).map(f => (
+              <div key={f.key}>
+                <label className="label" htmlFor={`filter-${f.key}`}>{f.label}</label>
+                <input
+                  id={`filter-${f.key}`}
+                  type="text"
+                  inputMode="decimal"
+                  className="input font-mono"
+                  placeholder={f.placeholder}
+                  value={filters[f.key]}
+                  onChange={e => setFilters(prev => ({ ...prev, [f.key]: e.target.value }))}
+                />
+                <p className="mt-1 text-[11px] text-gray-600">{f.hint}</p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <button

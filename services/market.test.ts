@@ -115,6 +115,31 @@ describe('analyzeMarket (flipping)', () => {
         }
     });
 
+    it('matches every word of a search, in any order, and comma-separated alternatives', async () => {
+        const one = await analyzeMarket(settings({ itemName: 'sword profitable' }));
+        expect(one.parsedItems.map(i => i.id)).toEqual([1]);
+        const two = await analyzeMarket(settings({ itemName: 'sword, bow' }));
+        expect(two.parsedItems.map(i => i.id).sort()).toEqual([1, 3]);
+    });
+
+    it('matches a picked item exactly', async () => {
+        const { parsedItems } = await analyzeMarket(settings({ itemName: 'profitable sword', itemExact: true }));
+        expect(parsedItems.map(i => i.id)).toEqual([1]);
+        const none = await analyzeMarket(settings({ itemName: 'profitable', itemExact: true }));
+        expect(none.parsedItems).toHaveLength(0);
+    });
+
+    it('applies the scan filters before picking the top results', async () => {
+        const ids = async (o: Partial<FlipSettings>) => (await analyzeMarket(settings(o))).parsedItems.map(i => i.id).sort((x, y) => x - y);
+        // Margins after tax: sword/bow 78 (7.8%), platebody 50 (2.1%), gem 29 (2.9%), nature rune 8 (8%)
+        expect(await ids({})).toEqual([1, 3, 5, 6, 561]);
+        expect(await ids({ minProfit: 50 })).toEqual([1, 3, 5]);
+        expect(await ids({ minRoi: 5 })).toEqual([1, 3, 561]);
+        expect(await ids({ minVolume: 1000 })).toEqual([1, 3, 5]);
+        expect(await ids({ maxPrice: 999 })).toEqual([561]);
+        expect(await ids({ minLimit: 5000 })).toEqual([561]);
+    });
+
     it('writes a plain-text summary', async () => {
         const { text } = await analyzeMarket(settings());
         expect(text).not.toContain('**');
@@ -145,5 +170,15 @@ describe('realisticPrices', () => {
         const { realisticPrices } = await import('./market');
         expect(realisticPrices(100, 130, { low: 110, high: 120 })).toEqual({ buy: 110, sell: 120, basis: 'average' });
         expect(realisticPrices(100, 130, null)).toEqual({ buy: 100, sell: 130, basis: 'latest' });
+    });
+});
+
+describe('rankItemMatches', () => {
+    it('puts exact and prefix matches before matches inside a name', async () => {
+        const { rankItemMatches } = await import('./market');
+        const items = ['Rune scimitar', 'Dragon scimitar', 'Scimitar', 'Scimitar (or)', 'Adamant platebody'].map(name => ({ name }));
+        expect(rankItemMatches(items, 'scimitar').map(i => i.name)).toEqual(['Scimitar', 'Scimitar (or)', 'Rune scimitar', 'Dragon scimitar']);
+        expect(rankItemMatches(items, 'adamant plate').map(i => i.name)).toEqual(['Adamant platebody']);
+        expect(rankItemMatches(items, 'body adamant').map(i => i.name)).toEqual(['Adamant platebody']);
     });
 });
